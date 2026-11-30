@@ -1,8 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Transaction, BankAccount, Contact, TransactionType } from '../types/finance.ts';
+import { Transaction, BankAccount, Contact, Workspace } from '../types/finance.ts';
 import {
   Search,
-  Filter,
   Plus,
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,11 +10,18 @@ import {
   ArrowLeftRight,
   Trash2,
   Edit2,
-  FileText
+  FileText,
+  Download,
+  Upload,
+  FileSpreadsheet
 } from 'lucide-react';
-import { formatCurrency, formatPersianDate } from '../utils/persianDate.ts';
+import { formatCurrency, formatDateByLang, localizeCurrencySymbol } from '../utils/persianDate.ts';
+import { formatCurrencyWords } from '../utils/numberToWords.ts';
+import { useLanguage } from '../i18n/LanguageContext.tsx';
+import { exportTransactions } from '../utils/exportImport.ts';
 
 interface TransactionsViewProps {
+  workspace: Workspace;
   transactions: Transaction[];
   accounts: BankAccount[];
   contacts: Contact[];
@@ -23,17 +29,23 @@ interface TransactionsViewProps {
   onOpenNewTransaction: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => Promise<void>;
+  onOpenImportModal: () => void;
+  onExportSuccess: () => void;
 }
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
+  workspace,
   transactions,
   accounts,
   contacts,
   currencySymbol = 'تومان',
   onOpenNewTransaction,
   onEditTransaction,
-  onDeleteTransaction
+  onDeleteTransaction,
+  onOpenImportModal,
+  onExportSuccess
 }) => {
+  const { lang, t } = useLanguage();
   const [search, setSearch] = useState('');
   const [selectedType, setSelectedType] = useState<string>('all');
   const [selectedAccount, setSelectedAccount] = useState<string>('all');
@@ -60,7 +72,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [transactions, selectedType, selectedAccount, selectedContact, search]);
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('آیا از حذف این تراکنش اطمینان دارید؟')) {
+    if (window.confirm(t('confirmDeleteTx'))) {
       try {
         setDeletingId(id);
         await onDeleteTransaction(id);
@@ -70,52 +82,91 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     }
   };
 
+  const handleExport = (format: 'csv' | 'xlsx') => {
+    exportTransactions(filtered, workspace.name, format, lang);
+    onExportSuccess();
+  };
+
   const types = [
-    { id: 'all', label: 'همه تراکنش‌ها' },
-    { id: 'expense', label: 'پرداخت / هزینه' },
-    { id: 'income', label: 'واریز / دریافت' },
-    { id: 'loan', label: 'قرض دادم (طلب)' },
-    { id: 'debt', label: 'قرض گرفتم (بدهی)' },
-    { id: 'transfer', label: 'انتقال حساب' },
+    { id: 'all', label: t('typeAll') },
+    { id: 'expense', label: t('typeExpense') },
+    { id: 'income', label: t('typeIncome') },
+    { id: 'loan', label: t('typeLoan') },
+    { id: 'debt', label: t('typeDebt') },
+    { id: 'transfer', label: t('typeTransfer') },
   ];
+
+  const displayCurrency = localizeCurrencySymbol(currencySymbol, lang);
 
   return (
     <div className="space-y-4">
       {/* Header and Action */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            دفتر کل و ریز گردش مالی
+            {t('ledgerTitle')}
           </h2>
           <p className="text-xs text-slate-500">
-            نمایش، جستجو و فیلتر تمام تراکنش‌های ثبت‌شده در این فضای کاری
+            {t('ledgerSubtitle')}
           </p>
         </div>
 
-        <button
-          onClick={onOpenNewTransaction}
-          className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>ثبت تراکنش جدید</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenImportModal}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap"
+          >
+            <Upload className="w-3.5 h-3.5 text-indigo-500" />
+            <span>{t('importBtn')}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => handleExport('csv')}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            <span>{t('exportCsv')}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => handleExport('xlsx')}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 rounded-xl transition-colors whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{t('exportExcel')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenNewTransaction}
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors shadow-xs whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('newTransactionBtn')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-3">
         {/* Type pills filter (Interactive controls) */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {types.map(t => (
+          {types.map(tItem => (
             <button
-              key={t.id}
-              onClick={() => setSelectedType(t.id)}
+              key={tItem.id}
+              onClick={() => setSelectedType(tItem.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
-                selectedType === t.id
+                selectedType === tItem.id
                   ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              {t.label}
+              {tItem.label}
             </button>
           ))}
         </div>
@@ -123,13 +174,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         {/* Input filters */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-2.5" />
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="جستجو در عنوان، دسته‌بندی، کد پیگیری..."
-              className="w-full pr-9 pl-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
+              placeholder={t('searchPlaceholder')}
+              className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
           </div>
 
@@ -139,7 +190,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               onChange={e => setSelectedAccount(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             >
-              <option value="all">تمام حساب‌های بانکی</option>
+              <option value="all">{t('allAccountsOption')}</option>
               {accounts.map(acc => (
                 <option key={acc.id} value={acc.id}>
                   {acc.bank_name} - {acc.account_title}
@@ -154,10 +205,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               onChange={e => setSelectedContact(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             >
-              <option value="all">تمام مخاطبین و فروشگاه‌ها</option>
+              <option value="all">{t('allContactsOption')}</option>
               {contacts.map(c => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.type === 'merchant' ? 'فروشگاه' : 'شخص'})
+                  {c.name} ({c.type === 'merchant' ? t('merchantLabel') : t('personLabel')})
                 </option>
               ))}
             </select>
@@ -170,28 +221,28 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         {filtered.length === 0 ? (
           <div className="p-12 text-center">
             <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">تراکنشی یافت نشد</h3>
-            <p className="text-xs text-slate-400 mt-1">با معیارهای جستجوی فعلی یا فیلترهای بالا موردی وجود ندارد</p>
+            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{t('noTransactionsFound')}</h3>
+            <p className="text-xs text-slate-400 mt-1">{t('noTransactionsHint')}</p>
             <button
               onClick={onOpenNewTransaction}
               className="mt-4 px-4 py-2 text-xs font-medium text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg hover:bg-emerald-100 transition-colors"
             >
-              ثبت اولین تراکنش
+              {t('logFirstTransaction')}
             </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse">
+            <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 text-[11px] text-slate-500 font-semibold">
-                  <th className="py-3 px-4">نوع</th>
-                  <th className="py-3 px-4">عنوان و شرح</th>
-                  <th className="py-3 px-4">دسته‌بندی</th>
-                  <th className="py-3 px-4">حساب بانکی</th>
-                  <th className="py-3 px-4">مخاطب / طرف‌حساب</th>
-                  <th className="py-3 px-4">تاریخ</th>
-                  <th className="py-3 px-4 text-left">مبلغ ({currencySymbol})</th>
-                  <th className="py-3 px-4 text-center">عملیات</th>
+                  <th className="py-3 px-4 text-start">{t('colType')}</th>
+                  <th className="py-3 px-4 text-start">{t('colTitle')}</th>
+                  <th className="py-3 px-4 text-start">{t('colCategory')}</th>
+                  <th className="py-3 px-4 text-start">{t('colAccount')}</th>
+                  <th className="py-3 px-4 text-start">{t('colContact')}</th>
+                  <th className="py-3 px-4 text-start">{t('colDate')}</th>
+                  <th className="py-3 px-4 text-end">{t('colAmount')} ({displayCurrency})</th>
+                  <th className="py-3 px-4 text-center">{t('colActions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -224,10 +275,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             {isTransfer && <ArrowLeftRight className="w-3.5 h-3.5" />}
                           </span>
                           <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                            {isIncome ? 'واریز' :
-                             isExpense ? 'پرداخت' :
-                             isLoan ? 'قرض (طلب)' :
-                             isDebt ? 'بدهی (قرض)' : 'انتقال'}
+                            {isIncome ? t('typeIncomeShort') :
+                             isExpense ? t('typeExpenseShort') :
+                             isLoan ? t('typeLoanShort') :
+                             isDebt ? t('typeDebtShort') : t('typeTransferShort')}
                           </span>
                         </div>
                       </td>
@@ -239,7 +290,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         </div>
                         {tx.tracking_code && (
                           <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-                            کد پیگیری: {tx.tracking_code}
+                            {t('trackingPrefix')} {tx.tracking_code}
                           </div>
                         )}
                         {tx.notes && (
@@ -276,11 +327,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
                       {/* Date */}
                       <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-500 tabular-nums">
-                        {formatPersianDate(tx.transaction_date)}
+                        {formatDateByLang(tx.transaction_date, lang)}
                       </td>
 
                       {/* Amount */}
-                      <td className="py-3 px-4 whitespace-nowrap text-left font-mono tabular-nums font-bold">
+                      <td
+                        className="py-3 px-4 whitespace-nowrap text-end font-mono tabular-nums font-bold"
+                        title={formatCurrencyWords(tx.amount, currencySymbol, lang)}
+                      >
                         <span className={
                           isIncome ? 'text-emerald-600 dark:text-emerald-400' :
                           isExpense ? 'text-rose-600 dark:text-rose-400' :
@@ -289,7 +343,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           'text-blue-600 dark:text-blue-400'
                         }>
                           {isIncome ? '+' : isExpense ? '-' : ''}
-                          {formatCurrency(tx.amount, currencySymbol, false)}
+                          {formatCurrency(tx.amount, currencySymbol, false, lang)}
                         </span>
                       </td>
 
@@ -299,7 +353,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           <button
                             onClick={() => onEditTransaction(tx)}
                             className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-                            title="ویرایش"
+                            title={t('editLabel')}
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
@@ -307,7 +361,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                             disabled={deletingId === tx.id}
                             onClick={() => handleDelete(tx.id)}
                             className="p-1 rounded text-slate-400 hover:text-rose-600 transition-colors disabled:opacity-50"
-                            title="حذف"
+                            title={t('deleteLabel')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

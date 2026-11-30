@@ -18,6 +18,9 @@ import {
   TransactionType
 } from './types/finance.ts';
 
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext.tsx';
+import { ParsedImportRow } from './utils/exportImport.ts';
+
 import { Navbar } from './components/Navbar.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { TransactionsView } from './components/TransactionsView.tsx';
@@ -30,9 +33,12 @@ import { TransactionModal } from './components/Modals/TransactionModal.tsx';
 import { AccountModal } from './components/Modals/AccountModal.tsx';
 import { ContactModal } from './components/Modals/ContactModal.tsx';
 import { ContactStatementModal } from './components/Modals/ContactStatementModal.tsx';
+import { ImportModal } from './components/Modals/ImportModal.tsx';
 import { Loader2 } from 'lucide-react';
 
-export default function App() {
+function AppShell() {
+  const { t } = useLanguage();
+
   // Theme state
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -92,6 +98,7 @@ export default function App() {
   const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [defaultTxType, setDefaultTxType] = useState<TransactionType>('expense');
+  const [defaultTxContactId, setDefaultTxContactId] = useState<string>('');
 
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<BankAccount | null>(null);
@@ -100,6 +107,7 @@ export default function App() {
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
 
   const [statementContact, setStatementContact] = useState<Contact | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Initial Load: Workspaces
   const loadWorkspaces = useCallback(async () => {
@@ -108,7 +116,6 @@ export default function App() {
       const wsList = await api.getWorkspaces();
       setWorkspaces(wsList);
       if (wsList.length > 0) {
-        // preserve current or select first
         setCurrentWorkspace(prev => {
           if (prev && wsList.some(w => w.id === prev.id)) {
             return wsList.find(w => w.id === prev.id) || wsList[0];
@@ -117,7 +124,7 @@ export default function App() {
         });
       }
     } catch (err: any) {
-      showFeedback(err.message || 'خطا در بارگذاری اطلاعات اولیه', 'error');
+      showFeedback(err.message || 'Error', 'error');
     } finally {
       setLoading(false);
     }
@@ -151,7 +158,7 @@ export default function App() {
       setCategoriesReport(cats);
     } catch (err: any) {
       console.error(err);
-      showFeedback('خطا در همگام‌سازی اطلاعات ورک‌اسپیس', 'error');
+      showFeedback(err.message || 'Sync error', 'error');
     }
   }, []);
 
@@ -165,23 +172,23 @@ export default function App() {
   const handleSaveWorkspace = async (data: Partial<Workspace>) => {
     if (editingWorkspace) {
       const updated = await api.updateWorkspace(editingWorkspace.id, data);
-      showFeedback('فضای کاری با موفقیت ویرایش شد');
+      showFeedback(t('msgWsUpdated'));
       await loadWorkspaces();
       setCurrentWorkspace(updated);
     } else {
       const created = await api.createWorkspace(data);
-      showFeedback('فضای کاری جدید ایجاد شد');
+      showFeedback(t('msgWsCreated'));
       await loadWorkspaces();
       setCurrentWorkspace(created);
     }
   };
 
   const handleResetDemoData = async () => {
-    if (window.confirm('آیا مایلید داده‌های نمونه بازنشانی شوند؟ تمام اطلاعات آزمایشی با نمونه‌های واقع‌گرایانه بازنویسی می‌شوند.')) {
+    if (window.confirm(t('confirmResetDemo'))) {
       try {
         setLoading(true);
         await api.resetDemoData();
-        showFeedback('داده‌های نمونه بازنشانی شدند');
+        showFeedback(t('msgDemoReset'));
         await loadWorkspaces();
       } catch (err: any) {
         showFeedback(err.message, 'error');
@@ -196,19 +203,30 @@ export default function App() {
     if (!currentWorkspace) return;
     if (editingTransaction) {
       await api.updateTransaction(editingTransaction.id, data);
-      showFeedback('تراکنش با موفقیت بروزرسانی شد');
+      showFeedback(t('msgTxUpdated'));
     } else {
       await api.createTransaction(currentWorkspace.id, data);
-      showFeedback('تراکنش با موفقیت ثبت گردید');
+      showFeedback(t('msgTxCreated'));
     }
     await loadWorkspaceData(currentWorkspace.id);
-    await loadWorkspaces(); // refresh accounts count and balance
+    await loadWorkspaces();
   };
 
   const handleDeleteTransaction = async (id: string) => {
     if (!currentWorkspace) return;
     await api.deleteTransaction(id);
-    showFeedback('تراکنش حذف شد');
+    showFeedback(t('msgTxDeleted'));
+    await loadWorkspaceData(currentWorkspace.id);
+    await loadWorkspaces();
+  };
+
+  const handleImportTransactions = async (
+    rows: ParsedImportRow[],
+    options: { createMissingContacts: boolean }
+  ) => {
+    if (!currentWorkspace) return;
+    const res = await api.importTransactions(currentWorkspace.id, rows, options);
+    showFeedback(t('importSuccessMsg', { count: res.imported_count }));
     await loadWorkspaceData(currentWorkspace.id);
     await loadWorkspaces();
   };
@@ -218,10 +236,10 @@ export default function App() {
     if (!currentWorkspace) return;
     if (editingAccount) {
       await api.updateBankAccount(editingAccount.id, data);
-      showFeedback('اطلاعات حساب بانکی ویرایش شد');
+      showFeedback(t('msgAccUpdated'));
     } else {
       await api.createBankAccount(currentWorkspace.id, data);
-      showFeedback('حساب بانکی جدید افزوده شد');
+      showFeedback(t('msgAccCreated'));
     }
     await loadWorkspaceData(currentWorkspace.id);
     await loadWorkspaces();
@@ -230,7 +248,7 @@ export default function App() {
   const handleDeleteAccount = async (id: string) => {
     if (!currentWorkspace) return;
     await api.deleteBankAccount(id);
-    showFeedback('حساب بانکی حذف شد');
+    showFeedback(t('msgAccDeleted'));
     await loadWorkspaceData(currentWorkspace.id);
     await loadWorkspaces();
   };
@@ -240,10 +258,10 @@ export default function App() {
     if (!currentWorkspace) return;
     if (editingContact) {
       await api.updateContact(editingContact.id, data);
-      showFeedback('اطلاعات مخاطب بروزرسانی شد');
+      showFeedback(t('msgContactUpdated'));
     } else {
       await api.createContact(currentWorkspace.id, data);
-      showFeedback('مخاطب جدید ثبت شد');
+      showFeedback(t('msgContactCreated'));
     }
     await loadWorkspaceData(currentWorkspace.id);
   };
@@ -251,15 +269,22 @@ export default function App() {
   const handleDeleteContact = async (id: string) => {
     if (!currentWorkspace) return;
     await api.deleteContact(id);
-    showFeedback('مخاطب حذف شد');
+    showFeedback(t('msgContactDeleted'));
     await loadWorkspaceData(currentWorkspace.id);
+  };
+
+  const openNewTx = (type: TransactionType = 'expense', contactId: string = '') => {
+    setEditingTransaction(null);
+    setDefaultTxType(type);
+    setDefaultTxContactId(contactId);
+    setIsTransactionModalOpen(true);
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-500 selection:text-white">
       {/* Feedback Toast */}
       {feedback && (
-        <div className="fixed bottom-5 left-5 z-50 animate-bounce">
+        <div className="fixed bottom-5 start-5 z-50">
           <div className={`px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 ${
             feedback.type === 'success'
               ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
@@ -281,11 +306,7 @@ export default function App() {
           setEditingWorkspace(null);
           setIsWorkspaceModalOpen(true);
         }}
-        onOpenNewTransactionModal={() => {
-          setEditingTransaction(null);
-          setDefaultTxType('expense');
-          setIsTransactionModalOpen(true);
-        }}
+        onOpenNewTransactionModal={() => openNewTx('expense')}
         onResetDemoData={handleResetDemoData}
         isDark={isDark}
         toggleDark={toggleDark}
@@ -296,11 +317,11 @@ export default function App() {
         {loading ? (
           <div className="h-96 flex flex-col items-center justify-center gap-3 text-slate-400">
             <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-            <span className="text-xs">در حال بارگذاری پایگاه داده SQLite و اطلاعات مالی...</span>
+            <span className="text-xs">{t('loadingDb')}</span>
           </div>
         ) : !currentWorkspace ? (
           <div className="text-center py-20">
-            <p className="text-sm text-slate-500">فضای کاری فعالی یافت نشد.</p>
+            <p className="text-sm text-slate-500">{t('noActiveWorkspace')}</p>
             <button
               onClick={() => {
                 setEditingWorkspace(null);
@@ -308,7 +329,7 @@ export default function App() {
               }}
               className="mt-3 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-xl"
             >
-              ایجاد اولین ورک‌اسپیس
+              {t('createFirstWorkspace')}
             </button>
           </div>
         ) : (
@@ -316,16 +337,14 @@ export default function App() {
             {currentTab === 'dashboard' && (
               <DashboardView
                 workspace={currentWorkspace}
+                workspaces={workspaces}
                 summary={summary}
                 accounts={accounts}
                 contacts={contacts}
                 transactions={transactions}
                 monthlyReport={monthlyReport}
-                onOpenNewTransaction={() => {
-                  setEditingTransaction(null);
-                  setDefaultTxType('expense');
-                  setIsTransactionModalOpen(true);
-                }}
+                onSelectWorkspace={ws => setCurrentWorkspace(ws)}
+                onOpenNewTransaction={() => openNewTx('expense')}
                 onOpenNewAccount={() => {
                   setEditingAccount(null);
                   setIsAccountModalOpen(true);
@@ -345,20 +364,19 @@ export default function App() {
 
             {currentTab === 'transactions' && (
               <TransactionsView
+                workspace={currentWorkspace}
                 transactions={transactions}
                 accounts={accounts}
                 contacts={contacts}
                 currencySymbol={currentWorkspace.currency_symbol}
-                onOpenNewTransaction={() => {
-                  setEditingTransaction(null);
-                  setDefaultTxType('expense');
-                  setIsTransactionModalOpen(true);
-                }}
+                onOpenNewTransaction={() => openNewTx('expense')}
                 onEditTransaction={tx => {
                   setEditingTransaction(tx);
                   setIsTransactionModalOpen(true);
                 }}
                 onDeleteTransaction={handleDeleteTransaction}
+                onOpenImportModal={() => setIsImportModalOpen(true)}
+                onExportSuccess={() => showFeedback(t('exportSuccessMsg'))}
               />
             )}
 
@@ -376,11 +394,7 @@ export default function App() {
                   setIsAccountModalOpen(true);
                 }}
                 onDeleteAccount={handleDeleteAccount}
-                onOpenTransfer={fromAccId => {
-                  setEditingTransaction(null);
-                  setDefaultTxType('transfer');
-                  setIsTransactionModalOpen(true);
-                }}
+                onOpenTransfer={() => openNewTx('transfer')}
               />
             )}
 
@@ -399,20 +413,21 @@ export default function App() {
                 }}
                 onDeleteContact={handleDeleteContact}
                 onViewStatement={c => setStatementContact(c)}
-                onNewTransactionWithContact={c => {
-                  setEditingTransaction(null);
-                  setIsTransactionModalOpen(true);
-                }}
+                onNewTransactionWithContact={c => openNewTx('expense', c.id)}
               />
             )}
 
             {currentTab === 'reports' && (
               <ReportsView
                 workspace={currentWorkspace}
+                workspaces={workspaces}
+                accounts={accounts}
+                transactions={transactions}
                 monthlyReport={monthlyReport}
                 yearlyReport={yearlyReport}
                 weeklyReport={weeklyReport}
                 categoriesReport={categoriesReport}
+                onExportSuccess={() => showFeedback(t('exportSuccessMsg'))}
               />
             )}
           </>
@@ -421,7 +436,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-slate-200/70 dark:border-slate-800/80 py-4 px-6 text-center text-xs text-slate-400">
-        سامانه مدیریت گردش مالی رادین · پایگاه داده محلی SQLite با تفکیک ورک‌اسپیس‌ها
+        {t('footerText')}
       </footer>
 
       {/* Modals */}
@@ -441,6 +456,7 @@ export default function App() {
         contacts={contacts}
         currencySymbol={currentWorkspace?.currency_symbol || 'تومان'}
         defaultType={defaultTxType}
+        defaultContactId={defaultTxContactId}
       />
 
       <AccountModal
@@ -464,11 +480,23 @@ export default function App() {
         contact={statementContact}
         workspaceId={currentWorkspace?.id || ''}
         currencySymbol={currentWorkspace?.currency_symbol || 'تومان'}
-        onNewTransactionWithContact={c => {
-          setEditingTransaction(null);
-          setIsTransactionModalOpen(true);
-        }}
+        onNewTransactionWithContact={c => openNewTx('expense', c.id)}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        currencySymbol={currentWorkspace?.currency_symbol || 'تومان'}
+        onImport={handleImportTransactions}
       />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppShell />
+    </LanguageProvider>
   );
 }

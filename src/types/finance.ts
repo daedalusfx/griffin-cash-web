@@ -1,5 +1,13 @@
 export type TransactionType = 'income' | 'expense' | 'loan' | 'debt' | 'transfer';
 
+export interface WorkspaceAccountSummary {
+  id: string;
+  bank_name: string;
+  account_title: string;
+  current_balance: number;
+  color: string;
+}
+
 export interface Workspace {
   id: string;
   name: string;
@@ -12,6 +20,7 @@ export interface Workspace {
   accounts_count?: number;
   contacts_count?: number;
   total_balance?: number;
+  accounts?: WorkspaceAccountSummary[];
 }
 
 export interface BankAccount {
@@ -98,6 +107,7 @@ export interface YearlyReportItem {
 }
 
 export interface WeeklyReportItem {
+  week_index?: number;
   week_label: string;
   start_date: string;
   end_date: string;

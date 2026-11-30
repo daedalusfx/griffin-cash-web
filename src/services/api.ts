@@ -152,6 +152,23 @@ export const api = {
     if (!res.ok) throw new Error('خطا در حذف تراکنش');
   },
 
+  async importTransactions(
+    workspaceId: string,
+    rows: any[],
+    options: { createMissingContacts?: boolean } = {}
+  ): Promise<{ imported_count: number; created_contacts: number }> {
+    const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/transactions/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows, createMissingContacts: options.createMissingContacts })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'خطا در ورود تراکنش‌ها');
+    }
+    return res.json();
+  },
+
   // Reports
   async getSummary(workspaceId: string): Promise<WorkspaceSummary> {
     const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/summary`);

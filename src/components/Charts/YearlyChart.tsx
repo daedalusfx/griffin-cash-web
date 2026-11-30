@@ -1,6 +1,7 @@
 import React from 'react';
 import { YearlyReportItem } from '../../types/finance.ts';
 import { formatCurrency } from '../../utils/persianDate.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface YearlyChartProps {
   data: YearlyReportItem[];
@@ -8,21 +9,24 @@ interface YearlyChartProps {
 }
 
 export const YearlyChart: React.FC<YearlyChartProps> = ({ data, currencySymbol = 'تومان' }) => {
+  const { lang, t } = useLanguage();
+
   if (!data || data.length === 0) {
     return (
       <div className="flex h-48 items-center justify-center text-sm text-slate-400">
-        اطلاعات سالانه موجود نیست
+        {t('noYearlyData')}
       </div>
     );
   }
-
-  const maxVal = Math.max(...data.map(d => Math.max(d.income, d.expense)), 1000000);
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {data.map(item => {
           const savingsRate = item.income > 0 ? Math.round(((item.income - item.expense) / item.income) * 100) : 0;
+          const expPct = Math.min(100, Math.round((item.expense / Math.max(1, item.income)) * 100));
+          const retainedPct = Math.max(0, 100 - expPct);
+
           return (
             <div
               key={item.year}
@@ -30,7 +34,7 @@ export const YearlyChart: React.FC<YearlyChartProps> = ({ data, currencySymbol =
             >
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
                 <span className="text-base font-bold text-slate-900 dark:text-slate-100 font-mono">
-                  عملکرد سال {item.year}
+                  {t('yearPerformance', { year: item.year })}
                 </span>
                 <span
                   className={`text-xs px-2.5 py-1 rounded-md font-medium ${
@@ -39,52 +43,49 @@ export const YearlyChart: React.FC<YearlyChartProps> = ({ data, currencySymbol =
                       : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400'
                   }`}
                 >
-                  نرخ پس‌انداز: {savingsRate}%
+                  {t('savingsRateBadge', { rate: savingsRate })}
                 </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-500">کل درآمدهای واریزی:</span>
+                  <span className="text-slate-500">{t('yearlyTotalIncome')}</span>
                   <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
-                    +{formatCurrency(item.income, currencySymbol)}
+                    +{formatCurrency(item.income, currencySymbol, true, lang)}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-500">مجموع هزینه‌ها و مخارج:</span>
+                  <span className="text-slate-500">{t('yearlyTotalExpense')}</span>
                   <span className="font-mono text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                    -{formatCurrency(item.expense, currencySymbol)}
+                    -{formatCurrency(item.expense, currencySymbol, true, lang)}
                   </span>
                 </div>
                 <div className="flex justify-between items-center pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <span className="text-slate-700 dark:text-slate-300 font-medium">تراز نقدینگی خالص سال:</span>
+                  <span className="text-slate-700 dark:text-slate-300 font-medium">{t('yearlyNetBalance')}</span>
                   <span
                     className={`font-mono font-bold tabular-nums text-sm ${
                       item.net >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-400'
                     }`}
                   >
-                    {item.net >= 0 ? '+' : ''}{formatCurrency(item.net, currencySymbol)}
+                    {item.net >= 0 ? '+' : ''}{formatCurrency(item.net, currencySymbol, true, lang)}
                   </span>
                 </div>
               </div>
 
-              {/* Progress bar visual */}
               <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
                   <div
                     className="bg-rose-500 h-full"
-                    style={{ width: `${Math.min(100, (item.expense / Math.max(1, item.income)) * 100)}%` }}
-                    title="سهم هزینه‌ها"
+                    style={{ width: `${expPct}%` }}
                   />
                   <div
                     className="bg-emerald-500 h-full"
-                    style={{ width: `${Math.max(0, 100 - (item.expense / Math.max(1, item.income)) * 100)}%` }}
-                    title="سهم پس‌انداز"
+                    style={{ width: `${retainedPct}%` }}
                   />
                 </div>
                 <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                  <span>سهم مخارج: {Math.round((item.expense / Math.max(1, item.income)) * 100)}%</span>
-                  <span>سهم ماندگار: {Math.max(0, 100 - Math.round((item.expense / Math.max(1, item.income)) * 100))}%</span>
+                  <span>{t('expenseShare', { pct: expPct })}</span>
+                  <span>{t('retainedShare', { pct: retainedPct })}</span>
                 </div>
               </div>
             </div>

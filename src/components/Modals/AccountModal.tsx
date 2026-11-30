@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { BankAccount } from '../../types/finance.ts';
 import { X, Check } from 'lucide-react';
-import { formatCardNumber, formatCurrency } from '../../utils/persianDate.ts';
+import { formatCardNumber, formatCurrency, localizeCurrencySymbol } from '../../utils/persianDate.ts';
+import { formatCurrencyWords, normalizeNumericInput } from '../../utils/numberToWords.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -11,30 +13,37 @@ interface AccountModalProps {
   currencySymbol?: string;
 }
 
-const COMMON_BANKS = [
-  'بانک سامان',
-  'بلو بانک (سامان)',
-  'بانک ملی',
-  'بانک ملت',
-  'بانک پاسارگاد',
-  'بانک تجارت',
-  'بانک صادرات',
-  'بانک رسالت',
-  'بانک پارسیان',
-  'بانک سپه',
-  'بانک آینده',
-  'کیف پول نقدی'
-];
+const COMMON_BANKS = {
+  fa: [
+    'بانک سامان',
+    'بلو بانک (سامان)',
+    'بانک ملی',
+    'بانک ملت',
+    'بانک پاسارگاد',
+    'بانک تجارت',
+    'بانک صادرات',
+    'بانک رسالت',
+    'بانک پارسیان',
+    'بانک سپه',
+    'بانک آینده',
+    'کیف پول نقدی'
+  ],
+  en: [
+    'Saman Bank',
+    'Blu Bank',
+    'Melli Bank',
+    'Mellat Bank',
+    'Pasargad Bank',
+    'Tejarat Bank',
+    'Chase Bank',
+    'Wise / Revolut',
+    'Cash Wallet'
+  ]
+};
 
 const ACCOUNT_COLORS = [
-  '#0284c7', // Sky / Saman
-  '#06b6d4', // Cyan / Blu
-  '#eab308', // Gold / Melli
-  '#ef4444', // Red / Mellat
-  '#6366f1', // Indigo / Pasargad
-  '#10b981', // Emerald / Cash
-  '#8b5cf6', // Purple
-  '#334155'  // Slate
+  '#0284c7', '#06b6d4', '#eab308', '#ef4444',
+  '#6366f1', '#10b981', '#8b5cf6', '#334155'
 ];
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -44,7 +53,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   initialData,
   currencySymbol = 'تومان'
 }) => {
-  const [bankName, setBankName] = useState(COMMON_BANKS[0]);
+  const { lang, t } = useLanguage();
+  const [bankName, setBankName] = useState(COMMON_BANKS[lang][0]);
   const [accountTitle, setAccountTitle] = useState('');
   const [cardNumber, setCardNumber] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -63,10 +73,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setAccountNumber(initialData.account_number || '');
       setIban(initialData.iban || '');
       setHolderName(initialData.holder_name || '');
-      setInitialBalanceStr(String(initialData.initial_balance || 0));
+      setInitialBalanceStr(Number(initialData.initial_balance || 0).toLocaleString('en-US'));
       setColor(initialData.color || ACCOUNT_COLORS[0]);
     } else {
-      setBankName(COMMON_BANKS[0]);
+      setBankName(COMMON_BANKS[lang][0]);
       setAccountTitle('');
       setCardNumber('');
       setAccountNumber('');
@@ -76,16 +86,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setColor(ACCOUNT_COLORS[0]);
     }
     setError('');
-  }, [initialData, isOpen]);
+  }, [initialData, isOpen, lang]);
 
   if (!isOpen) return null;
 
   const rawBalance = parseFloat(initialBalanceStr.replace(/,/g, '')) || 0;
+  const displayCurrency = localizeCurrencySymbol(currencySymbol, lang);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bankName.trim() || !accountTitle.trim()) {
-      setError('لطفاً نام بانک و عنوان حساب را مشخص کنید');
+      setError(t('errBankAccountRequired'));
       return;
     }
 
@@ -104,7 +115,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       });
       onClose();
     } catch (err: any) {
-      setError(err.message || 'خطا در ذخیره حساب بانکی');
+      setError(err.message || 'Error');
     } finally {
       setLoading(false);
     }
@@ -120,7 +131,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {initialData ? 'ویرایش حساب بانکی' : 'ثبت حساب یا کارت بانکی جدید'}
+            {initialData ? t('editAccountTitle') : t('newAccountTitle')}
           </h3>
           <button
             onClick={onClose}
@@ -137,22 +148,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           )}
 
-          {/* Bank selection */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                نام بانک یا صندوق <span className="text-rose-500">*</span>
+                {t('bankNameLabel')} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 list="bank-suggestions"
                 value={bankName}
                 onChange={e => setBankName(e.target.value)}
-                placeholder="انتخاب یا تایپ بانک..."
+                placeholder={t('bankNamePlaceholder')}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
               <datalist id="bank-suggestions">
-                {COMMON_BANKS.map(b => (
+                {COMMON_BANKS[lang].map(b => (
                   <option key={b} value={b} />
                 ))}
               </datalist>
@@ -160,23 +170,22 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                عنوان حساب <span className="text-rose-500">*</span>
+                {t('accountTitleLabel')} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 value={accountTitle}
                 onChange={e => setAccountTitle(e.target.value)}
-                placeholder="مثال: حساب حقوق، کارت خرج روزمره، پس‌انداز"
+                placeholder={t('accountTitlePlaceholder')}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          {/* Card & Account number */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                شماره کارت (۱۶ رقمی)
+                {t('cardNumberLabel')}
               </label>
               <input
                 type="text"
@@ -191,24 +200,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                شماره حساب بانکی
+                {t('accountNumberLabel')}
               </label>
               <input
                 type="text"
                 dir="ltr"
                 value={accountNumber}
                 onChange={e => setAccountNumber(e.target.value)}
-                placeholder="مثال: 8201-123456-1"
+                placeholder="8201-123456-1"
                 className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          {/* IBAN & Holder name */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                شماره شبا (IBAN)
+                {t('ibanLabel')}
               </label>
               <input
                 type="text"
@@ -222,45 +230,51 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                نام صاحب حساب
+                {t('holderNameLabel')}
               </label>
               <input
                 type="text"
                 value={holderName}
                 onChange={e => setHolderName(e.target.value)}
-                placeholder="نام و نام خانوادگی..."
+                placeholder={t('holderNamePlaceholder')}
                 className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          {/* Initial Balance */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              موجودی اولیه حساب ({currencySymbol})
+              {t('initialBalanceLabel', { currency: displayCurrency })}
             </label>
             <input
               type="text"
               dir="ltr"
               value={initialBalanceStr}
               onChange={e => {
-                const clean = e.target.value.replace(/\D/g, '');
+                const clean = normalizeNumericInput(e.target.value).replace(/\D/g, '').slice(0, 15);
                 setInitialBalanceStr(clean ? parseInt(clean, 10).toLocaleString('en-US') : '');
               }}
               placeholder="0"
               className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
             {rawBalance > 0 && (
-              <p className="mt-1 text-[11px] text-slate-500">
-                موجودی اولیه: {formatCurrency(rawBalance, currencySymbol)}
-              </p>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/50 text-[11px]">
+                <div className="text-slate-600 dark:text-slate-300">
+                  <span className="text-slate-400 dark:text-slate-400 me-1">{t('amountInWords')}</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatCurrencyWords(rawBalance, currencySymbol, lang)}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  {formatCurrency(rawBalance, currencySymbol, true, lang)}
+                </span>
+              </div>
             )}
           </div>
 
-          {/* Card theme color */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              رنگ تم کارت بانکی
+              {t('cardThemeColor')}
             </label>
             <div className="flex items-center gap-2">
               {ACCOUNT_COLORS.map(c => (
@@ -283,14 +297,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
             >
-              انصراف
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={loading}
               className="px-5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl transition-colors shadow-xs"
             >
-              {loading ? 'در حال ذخیره...' : initialData ? 'بروزرسانی حساب' : 'افزودن حساب'}
+              {loading ? t('saving') : initialData ? t('updateAccountAction') : t('addAccountAction')}
             </button>
           </div>
         </form>

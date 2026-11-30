@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Contact } from '../../types/finance.ts';
 import { X, User, Store } from 'lucide-react';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface ContactModalProps {
   isOpen: boolean;
@@ -9,17 +10,30 @@ interface ContactModalProps {
   initialData?: Contact | null;
 }
 
-const COMMON_CONTACT_CATEGORIES = [
-  'دوست و آشنا',
-  'همکار',
-  'خانواده و فامیل',
-  'سوپرمارکت و خوراک',
-  'کارفرما / مشتری',
-  'صاحبخانه / اجاره',
-  'پیمانکار و مجری',
-  'پزشک و خدمات درمان',
-  'سایر'
-];
+const COMMON_CONTACT_CATEGORIES = {
+  fa: [
+    'دوست و آشنا',
+    'همکار',
+    'خانواده و فامیل',
+    'سوپرمارکت و خوراک',
+    'کارفرما / مشتری',
+    'صاحبخانه / اجاره',
+    'پیمانکار و مجری',
+    'پزشک و خدمات درمان',
+    'سایر'
+  ],
+  en: [
+    'Friend & Acquaintance',
+    'Colleague',
+    'Family',
+    'Grocery & Supermarket',
+    'Employer / Client',
+    'Landlord / Rent',
+    'Contractor',
+    'Doctor / Healthcare',
+    'Other'
+  ]
+};
 
 export const ContactModal: React.FC<ContactModalProps> = ({
   isOpen,
@@ -27,10 +41,11 @@ export const ContactModal: React.FC<ContactModalProps> = ({
   onSave,
   initialData
 }) => {
+  const { lang, t } = useLanguage();
   const [name, setName] = useState('');
   const [type, setType] = useState<'person' | 'merchant'>('person');
   const [phone, setPhone] = useState('');
-  const [category, setCategory] = useState(COMMON_CONTACT_CATEGORIES[0]);
+  const [category, setCategory] = useState(COMMON_CONTACT_CATEGORIES[lang][0]);
   const [cardOrAccount, setCardOrAccount] = useState('');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,26 +56,26 @@ export const ContactModal: React.FC<ContactModalProps> = ({
       setName(initialData.name);
       setType(initialData.type || 'person');
       setPhone(initialData.phone || '');
-      setCategory(initialData.category || COMMON_CONTACT_CATEGORIES[0]);
+      setCategory(initialData.category || COMMON_CONTACT_CATEGORIES[lang][0]);
       setCardOrAccount(initialData.card_or_account || '');
       setNotes(initialData.notes || '');
     } else {
       setName('');
       setType('person');
       setPhone('');
-      setCategory(COMMON_CONTACT_CATEGORIES[0]);
+      setCategory(COMMON_CONTACT_CATEGORIES[lang][0]);
       setCardOrAccount('');
       setNotes('');
     }
     setError('');
-  }, [initialData, isOpen]);
+  }, [initialData, isOpen, lang]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('لطفاً نام مخاطب یا فروشگاه را وارد کنید');
+      setError(t('errContactNameRequired'));
       return;
     }
 
@@ -77,7 +92,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({
       });
       onClose();
     } catch (err: any) {
-      setError(err.message || 'خطا در ثبت مخاطب');
+      setError(err.message || 'Error');
     } finally {
       setLoading(false);
     }
@@ -88,7 +103,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {initialData ? 'ویرایش مخاطب / فروشگاه' : 'افزودن مخاطب جدید'}
+            {initialData ? t('editContactTitle') : t('newContactTitle')}
           </h3>
           <button
             onClick={onClose}
@@ -105,10 +120,9 @@ export const ContactModal: React.FC<ContactModalProps> = ({
             </div>
           )}
 
-          {/* Type Selector: Person vs Merchant */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              ماهیت طرف حساب
+              {t('contactNatureLabel')}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -120,8 +134,8 @@ export const ContactModal: React.FC<ContactModalProps> = ({
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
-                <User className="w-4 h-4" />
-                <span>فرد حقیقی (دوست، همکار، آشنا)</span>
+                <User className="w-4 h-4 shrink-0" />
+                <span>{t('individualOption')}</span>
               </button>
 
               <button
@@ -133,32 +147,30 @@ export const ContactModal: React.FC<ContactModalProps> = ({
                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
-                <Store className="w-4 h-4" />
-                <span>فروشگاه / شرکت / کسب‌وکار</span>
+                <Store className="w-4 h-4 shrink-0" />
+                <span>{t('merchantOption')}</span>
               </button>
             </div>
           </div>
 
-          {/* Name */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              نام و عنوان مخاطب <span className="text-rose-500">*</span>
+              {t('contactNameLabel')} <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
-              placeholder={type === 'person' ? 'مثال: علی رضایی، دکتر باقری، آقای مرادی' : 'مثال: سوپرمارکت افق، دیجی‌کالا، هتزنر'}
+              placeholder={type === 'person' ? t('contactNamePersonPlaceholder') : t('contactNameMerchantPlaceholder')}
               className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               autoFocus
             />
           </div>
 
-          {/* Phone & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                شماره تماس
+                {t('phoneLabel')}
               </label>
               <input
                 type="text"
@@ -172,48 +184,46 @@ export const ContactModal: React.FC<ContactModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                دسته‌بندی یا رابطه
+                {t('contactCategoryLabel')}
               </label>
               <input
                 type="text"
                 list="contact-cat-list"
                 value={category}
                 onChange={e => setCategory(e.target.value)}
-                placeholder="انتخاب یا تایپ دسته..."
+                placeholder={t('contactCategoryPlaceholder')}
                 className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
               <datalist id="contact-cat-list">
-                {COMMON_CONTACT_CATEGORIES.map(c => (
+                {COMMON_CONTACT_CATEGORIES[lang].map(c => (
                   <option key={c} value={c} />
                 ))}
               </datalist>
             </div>
           </div>
 
-          {/* Card / Bank account of contact */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              شماره کارت یا حساب بانکی مخاطب
+              {t('contactCardLabel')}
             </label>
             <input
               type="text"
               dir="ltr"
               value={cardOrAccount}
               onChange={e => setCardOrAccount(e.target.value)}
-              placeholder="جهت دسترسی سریع هنگام انتقال یا واریز وجه"
+              placeholder={t('contactCardPlaceholder')}
               className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
           </div>
 
-          {/* Notes */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              یادداشت / سابقه
+              {t('contactNotesLabel')}
             </label>
             <textarea
               value={notes}
               onChange={e => setNotes(e.target.value)}
-              placeholder="توضیحات درباره توافقات مالی، سابقه کاری یا قرارهای پرداخت..."
+              placeholder={t('contactNotesPlaceholder')}
               rows={2}
               className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
@@ -225,14 +235,14 @@ export const ContactModal: React.FC<ContactModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
             >
-              انصراف
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={loading}
               className="px-5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl transition-colors shadow-xs"
             >
-              {loading ? 'در حال ذخیره...' : initialData ? 'بروزرسانی مخاطب' : 'افزودن مخاطب'}
+              {loading ? t('saving') : initialData ? t('updateContactAction') : t('addContactAction')}
             </button>
           </div>
         </form>

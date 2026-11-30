@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MonthlyReportItem } from '../../types/finance.ts';
-import { formatCurrency, formatPersianDate } from '../../utils/persianDate.ts';
+import { formatCurrency } from '../../utils/persianDate.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface CashflowChartProps {
   data: MonthlyReportItem[];
@@ -9,16 +10,16 @@ interface CashflowChartProps {
 
 export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymbol = 'تومان' }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const { lang, t } = useLanguage();
 
   if (!data || data.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center text-sm text-slate-400 dark:text-slate-500">
-        داده‌ای برای نمایش نمودار ماهانه موجود نیست
+        {t('noMonthlyData')}
       </div>
     );
   }
 
-  // Calculate scales
   const maxVal = Math.max(...data.map(d => Math.max(d.income, d.expense, Math.abs(d.net))), 1000000);
   const chartHeight = 220;
   const chartWidth = 700;
@@ -29,44 +30,38 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
 
   const stepX = data.length > 1 ? effectiveWidth / (data.length - 1) : effectiveWidth / 2;
 
-  // Build points for Net Cashflow Line
-  const netPoints = data.map((d, i) => {
-    const x = paddingX + i * stepX;
-    // Map net: 0 is at middle or bottom? Let's map 0 to maxVal
-    const normalizedY = (d.net / maxVal);
-    // Let's place 0 at bottom if all positive, or mid if negative
-    const y = chartHeight - paddingY - Math.max(0, (d.income / maxVal) * effectiveHeight);
-    return { x, y, net: d.net };
-  });
-
   return (
     <div className="w-full select-none" dir="ltr">
-      <div className="flex items-center justify-between mb-4 px-2" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-2" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
         <div className="flex items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-400">
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-xs bg-emerald-500 inline-block" />
-            <span>درآمد (واریزی)</span>
+            <span>{t('legendIncome')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-xs bg-rose-500 inline-block" />
-            <span>مخارج (هزینه‌ها)</span>
+            <span>{t('legendExpense')}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-1 bg-indigo-500 inline-block rounded-full" />
-            <span>تراز خالص نقدینگی</span>
+            <span>{t('legendNet')}</span>
           </div>
         </div>
 
         {hoveredIdx !== null && data[hoveredIdx] && (
-          <div className="text-xs text-slate-700 dark:text-slate-300 font-mono flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md">
+          <div className="text-xs text-slate-700 dark:text-slate-300 font-mono flex flex-wrap items-center gap-2 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md">
             <span className="font-semibold text-slate-900 dark:text-slate-100">{data[hoveredIdx].key}</span>
             <span>·</span>
-            <span className="text-emerald-600 dark:text-emerald-400">+{formatCurrency(data[hoveredIdx].income, currencySymbol)}</span>
+            <span className="text-emerald-600 dark:text-emerald-400">
+              +{formatCurrency(data[hoveredIdx].income, currencySymbol, true, lang)}
+            </span>
             <span>·</span>
-            <span className="text-rose-600 dark:text-rose-400">-{formatCurrency(data[hoveredIdx].expense, currencySymbol)}</span>
+            <span className="text-rose-600 dark:text-rose-400">
+              -{formatCurrency(data[hoveredIdx].expense, currencySymbol, true, lang)}
+            </span>
             <span>·</span>
             <span className={data[hoveredIdx].net >= 0 ? 'text-indigo-600 dark:text-indigo-400 font-bold' : 'text-amber-600 font-bold'}>
-              خالص: {formatCurrency(data[hoveredIdx].net, currencySymbol)}
+              {t('netShort')} {formatCurrency(data[hoveredIdx].net, currencySymbol, true, lang)}
             </span>
           </div>
         )}
@@ -78,13 +73,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
           className="w-full h-auto overflow-visible"
           style={{ minWidth: '550px' }}
         >
-          <defs>
-            <linearGradient id="netAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity="0.0" />
-            </linearGradient>
-          </defs>
-
           {/* Grid lines */}
           {[0, 0.25, 0.5, 0.75, 1].map((ratio, i) => {
             const y = chartHeight - paddingY - ratio * effectiveHeight;
@@ -128,7 +116,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
                 className="cursor-pointer transition-opacity duration-150"
                 opacity={hoveredIdx !== null && !isHovered ? 0.45 : 1}
               >
-                {/* Background hover highlight column */}
                 {isHovered && (
                   <rect
                     x={groupX - stepX / 2 + 4}
@@ -141,7 +128,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
                   />
                 )}
 
-                {/* Income Bar */}
                 <rect
                   x={groupX - barWidth - 2}
                   y={chartHeight - paddingY - incHeight}
@@ -152,7 +138,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
                   className="transition-all duration-200 hover:brightness-110"
                 />
 
-                {/* Expense Bar */}
                 <rect
                   x={groupX + 2}
                   y={chartHeight - paddingY - expHeight}
@@ -163,7 +148,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
                   className="transition-all duration-200 hover:brightness-110"
                 />
 
-                {/* Month label */}
                 <text
                   x={groupX}
                   y={chartHeight - 8}
@@ -184,7 +168,6 @@ export const CashflowChart: React.FC<CashflowChartProps> = ({ data, currencySymb
               d={data
                 .map((d, i) => {
                   const x = paddingX + i * stepX;
-                  // Clamp net to fit within visual box
                   const posNet = Math.max(0, d.net);
                   const y = chartHeight - paddingY - (posNet / maxVal) * effectiveHeight;
                   return `${i === 0 ? 'M' : 'L'} ${x} ${y}`;

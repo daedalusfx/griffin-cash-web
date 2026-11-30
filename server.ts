@@ -25,6 +25,7 @@ import {
   createTransaction,
   updateTransaction,
   deleteTransaction,
+  importTransactions,
   getMonthlyReport,
   getYearlyReport,
   getWeeklyReport,
@@ -39,7 +40,7 @@ const __dirname = path.dirname(__filename);
 initDatabase();
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 // API Routes
 app.get('/api/workspaces', (req, res) => {
@@ -253,6 +254,21 @@ app.delete('/api/transactions/:id', (req, res) => {
   try {
     deleteTransaction(req.params.id);
     res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/workspaces/:workspaceId/transactions/import', (req, res) => {
+  try {
+    const { rows, createMissingContacts } = req.body;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ error: 'هیچ ردیف معتبری برای ورود اطلاعات ارسال نشده است' });
+    }
+    const result = importTransactions(req.params.workspaceId, rows, {
+      createMissingContacts: Boolean(createMissingContacts)
+    });
+    res.status(201).json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

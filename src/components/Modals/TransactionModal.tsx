@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Transaction, TransactionType, BankAccount, Contact } from '../../types/finance.ts';
 import { X, ArrowDownLeft, ArrowUpRight, HandCoins, Landmark, ArrowLeftRight } from 'lucide-react';
-import { formatCurrency, formatPersianDate } from '../../utils/persianDate.ts';
+import { formatCurrency, formatPersianDate, localizeCurrencySymbol } from '../../utils/persianDate.ts';
+import { formatCurrencyWords, normalizeNumericInput } from '../../utils/numberToWords.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -12,32 +14,60 @@ interface TransactionModalProps {
   contacts: Contact[];
   currencySymbol?: string;
   defaultType?: TransactionType;
+  defaultContactId?: string;
 }
 
-const EXPENSE_CATEGORIES = [
-  'خوراک و سوپرمارکت',
-  'اجاره و مسکن',
-  'حمل‌ونقل و بنزین',
-  'پزشکی و سلامت',
-  'قبوض و شارژ ساختمان',
-  'پوشاک و لوازم شخصی',
-  'تجهیزات و ابزار کار',
-  'تفریح، رستوران و سفر',
-  'آموزش و کتاب',
-  'تعمیرات خودرو و خانه',
-  'بیمه و خدمات مالی',
-  'متفرقه'
-];
+const EXPENSE_CATEGORIES = {
+  fa: [
+    'خوراک و سوپرمارکت',
+    'اجاره و مسکن',
+    'حمل‌ونقل و بنزین',
+    'پزشکی و سلامت',
+    'قبوض و شارژ ساختمان',
+    'پوشاک و لوازم شخصی',
+    'تجهیزات و ابزار کار',
+    'تفریح، رستوران و سفر',
+    'آموزش و کتاب',
+    'تعمیرات خودرو و خانه',
+    'بیمه و خدمات مالی',
+    'متفرقه'
+  ],
+  en: [
+    'Groceries & Dining',
+    'Rent & Housing',
+    'Transport & Fuel',
+    'Healthcare & Medical',
+    'Utilities & Bills',
+    'Clothing & Personal',
+    'Equipment & Tech',
+    'Travel & Leisure',
+    'Education & Books',
+    'Maintenance',
+    'Insurance & Fees',
+    'Miscellaneous'
+  ]
+};
 
-const INCOME_CATEGORIES = [
-  'حقوق و دستمزد',
-  'پاداش و مزایا',
-  'فروش کالا / فریلنسری',
-  'سود بانکی و سرمایه',
-  'هدیه و کمک هزینه',
-  'تسویه طلبکاری',
-  'سایر درآمدها'
-];
+const INCOME_CATEGORIES = {
+  fa: [
+    'حقوق و دستمزد',
+    'پاداش و مزایا',
+    'فروش کالا / فریلنسری',
+    'سود بانکی و سرمایه',
+    'هدیه و کمک هزینه',
+    'تسویه طلبکاری',
+    'سایر درآمدها'
+  ],
+  en: [
+    'Salary & Wages',
+    'Bonus & Benefits',
+    'Sales / Freelance',
+    'Interest & Investments',
+    'Gifts & Grants',
+    'Loan Repayment',
+    'Other Income'
+  ]
+};
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
@@ -47,8 +77,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   accounts,
   contacts,
   currencySymbol = 'تومان',
-  defaultType = 'expense'
+  defaultType = 'expense',
+  defaultContactId = ''
 }) => {
+  const { lang, t } = useLanguage();
   const [type, setType] = useState<TransactionType>(defaultType);
   const [amountStr, setAmountStr] = useState('');
   const [title, setTitle] = useState('');
@@ -65,7 +97,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   useEffect(() => {
     if (initialData) {
       setType(initialData.type);
-      setAmountStr(String(initialData.amount));
+      setAmountStr(Number(initialData.amount || 0).toLocaleString('en-US'));
       setTitle(initialData.title);
       setCategory(initialData.category);
       setBankAccountId(initialData.bank_account_id || '');
@@ -78,33 +110,34 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setType(defaultType);
       setAmountStr('');
       setTitle('');
-      setCategory(defaultType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+      setCategory(defaultType === 'income' ? INCOME_CATEGORIES[lang][0] : EXPENSE_CATEGORIES[lang][0]);
       setBankAccountId(accounts[0]?.id || '');
       setDestinationAccountId(accounts[1]?.id || '');
-      setContactId('');
+      setContactId(defaultContactId || '');
       setTransactionDate(new Date().toISOString().slice(0, 10));
       setTrackingCode('');
       setNotes('');
     }
     setError('');
-  }, [initialData, isOpen, defaultType, accounts]);
+  }, [initialData, isOpen, defaultType, defaultContactId, accounts, lang]);
 
   if (!isOpen) return null;
 
   const rawAmount = parseFloat(amountStr.replace(/,/g, '')) || 0;
+  const displayCurrency = localizeCurrencySymbol(currencySymbol, lang);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (rawAmount <= 0) {
-      setError('لطفاً مبلغ معتبر وارد کنید');
+      setError(t('errInvalidAmount'));
       return;
     }
     if (!title.trim()) {
-      setError('لطفاً عنوان تراکنش را وارد کنید');
+      setError(t('errTitleRequired'));
       return;
     }
     if (type === 'transfer' && (!bankAccountId || !destinationAccountId || bankAccountId === destinationAccountId)) {
-      setError('لطفاً حساب مبدأ و مقصد متفاوتی را انتخاب کنید');
+      setError(t('errDifferentAccounts'));
       return;
     }
 
@@ -115,7 +148,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         type,
         amount: rawAmount,
         title: title.trim(),
-        category: category || (type === 'transfer' ? 'انتقال حساب' : 'متفرقه'),
+        category: category || (type === 'transfer' ? t('typeTransferShort') : EXPENSE_CATEGORIES[lang][11]),
         bank_account_id: bankAccountId || undefined,
         destination_account_id: type === 'transfer' ? destinationAccountId : undefined,
         contact_id: contactId || undefined,
@@ -126,15 +159,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       });
       onClose();
     } catch (err: any) {
-      setError(err.message || 'خطا در ثبت تراکنش');
+      setError(err.message || 'Error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleAmountChange = (val: string) => {
-    // Keep only numbers
-    const clean = val.replace(/\D/g, '');
+    const clean = normalizeNumericInput(val).replace(/\D/g, '').slice(0, 15);
     if (!clean) {
       setAmountStr('');
       return;
@@ -144,20 +176,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   };
 
   const typeConfig = [
-    { key: 'expense', label: 'پرداخت / هزینه', icon: ArrowUpRight, color: 'text-rose-600 border-rose-500 bg-rose-50/60 dark:bg-rose-950/30' },
-    { key: 'income', label: 'واریز / دریافت', icon: ArrowDownLeft, color: 'text-emerald-600 border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30' },
-    { key: 'loan', label: 'قرض دادم (طلب)', icon: HandCoins, color: 'text-amber-600 border-amber-500 bg-amber-50/60 dark:bg-amber-950/30' },
-    { key: 'debt', label: 'قرض گرفتم (بدهی)', icon: Landmark, color: 'text-purple-600 border-purple-500 bg-purple-50/60 dark:bg-purple-950/30' },
-    { key: 'transfer', label: 'انتقال حساب', icon: ArrowLeftRight, color: 'text-blue-600 border-blue-500 bg-blue-50/60 dark:bg-blue-950/30' },
+    { key: 'expense', label: t('typeExpense'), icon: ArrowUpRight },
+    { key: 'income', label: t('typeIncome'), icon: ArrowDownLeft },
+    { key: 'loan', label: t('typeLoan'), icon: HandCoins },
+    { key: 'debt', label: t('typeDebt'), icon: Landmark },
+    { key: 'transfer', label: t('typeTransfer'), icon: ArrowLeftRight },
   ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
-        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            {initialData ? 'ویرایش تراکنش' : 'ثبت تراکنش مالی جدید'}
+            {initialData ? t('editTxTitle') : t('newTxTitle')}
           </h3>
           <button
             onClick={onClose}
@@ -174,26 +205,25 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           )}
 
-          {/* Transaction Type Segmented Selector */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              نوع گردش مالی
+              {t('txTypeLabel')}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-              {typeConfig.map(t => {
-                const Icon = t.icon;
-                const isSelected = type === t.key;
+              {typeConfig.map(tItem => {
+                const Icon = tItem.icon;
+                const isSelected = type === tItem.key;
                 return (
                   <button
-                    key={t.key}
+                    key={tItem.key}
                     type="button"
                     onClick={() => {
-                      setType(t.key as TransactionType);
-                      if (t.key === 'income') setCategory(INCOME_CATEGORIES[0]);
-                      else if (t.key === 'expense') setCategory(EXPENSE_CATEGORIES[0]);
-                      else if (t.key === 'loan') setCategory('قرض و مطالبات');
-                      else if (t.key === 'debt') setCategory('بدهی و تعهدات');
-                      else if (t.key === 'transfer') setCategory('انتقال حساب');
+                      setType(tItem.key as TransactionType);
+                      if (tItem.key === 'income') setCategory(INCOME_CATEGORIES[lang][0]);
+                      else if (tItem.key === 'expense') setCategory(EXPENSE_CATEGORIES[lang][0]);
+                      else if (tItem.key === 'loan') setCategory(t('typeLoanShort'));
+                      else if (tItem.key === 'debt') setCategory(t('typeDebtShort'));
+                      else if (tItem.key === 'transfer') setCategory(t('typeTransferShort'));
                     }}
                     className={`flex flex-col sm:flex-row items-center justify-center gap-1 py-2 px-1 text-xs font-medium rounded-lg transition-all ${
                       isSelected
@@ -202,17 +232,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate text-[11px]">{t.label}</span>
+                    <span className="truncate text-[11px]">{tItem.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Amount input with live formatting */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              مبلغ تراکنش ({currencySymbol}) <span className="text-rose-500">*</span>
+              {t('txAmountLabel', { currency: displayCurrency })} <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <input
@@ -224,46 +253,52 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 className="w-full px-3.5 py-2.5 text-base font-mono font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
                 autoFocus
               />
-              <span className="absolute left-3 top-3 text-xs text-slate-400 font-medium">
-                {currencySymbol}
+              <span className="absolute right-3 top-3 text-xs text-slate-400 font-medium">
+                {displayCurrency}
               </span>
             </div>
             {rawAmount > 0 && (
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                مبلغ معادل: <span className="font-semibold text-emerald-600 dark:text-emerald-400">{formatCurrency(rawAmount, currencySymbol)}</span>
-              </p>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/50 text-[11px]">
+                <div className="text-slate-600 dark:text-slate-300">
+                  <span className="text-slate-400 dark:text-slate-400 me-1">{t('amountInWords')}</span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatCurrencyWords(rawAmount, currencySymbol, lang)}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  {formatCurrency(rawAmount, currencySymbol, true, lang)}
+                </span>
+              </div>
             )}
           </div>
 
-          {/* Title */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              عنوان / شرح مختصر <span className="text-rose-500">*</span>
+              {t('txTitleLabel')} <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               value={title}
               onChange={e => setTitle(e.target.value)}
-              placeholder="مثال: خرید مواد غذایی هفتگی، واریز حقوق مهر، قرض به علی..."
+              placeholder={t('txTitlePlaceholder')}
               className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
           </div>
 
-          {/* Accounts selector */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                {type === 'transfer' ? 'از حساب مبدأ' : 'حساب بانکی'}
+                {type === 'transfer' ? t('sourceAccountLabel') : t('bankAccountLabel')}
               </label>
               <select
                 value={bankAccountId}
                 onChange={e => setBankAccountId(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               >
-                <option value="">-- بدون انتخاب حساب --</option>
+                <option value="">{t('noAccountSelected')}</option>
                 {accounts.map(acc => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.bank_name} - {acc.account_title} ({formatCurrency(acc.current_balance, currencySymbol)})
+                    {acc.bank_name} - {acc.account_title} ({formatCurrency(acc.current_balance, currencySymbol, true, lang)})
                   </option>
                 ))}
               </select>
@@ -272,14 +307,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             {type === 'transfer' ? (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  به حساب مقصد
+                  {t('destAccountLabel')}
                 </label>
                 <select
                   value={destinationAccountId}
                   onChange={e => setDestinationAccountId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="">-- انتخاب حساب مقصد --</option>
+                  <option value="">{t('selectDestAccount')}</option>
                   {accounts.map(acc => (
                     <option key={acc.id} value={acc.id}>
                       {acc.bank_name} - {acc.account_title}
@@ -290,17 +325,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             ) : (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  طرف حساب / مخاطب (فرد یا فروشگاه)
+                  {t('counterpartyLabel')}
                 </label>
                 <select
                   value={contactId}
                   onChange={e => setContactId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="">-- بدون ارتباط با مخاطب خاص --</option>
+                  <option value="">{t('noContactSelected')}</option>
                   {contacts.map(c => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.type === 'merchant' ? 'فروشگاه' : 'شخص'})
+                      {c.name} ({c.type === 'merchant' ? t('merchantLabel') : t('personLabel')})
                     </option>
                   ))}
                 </select>
@@ -308,22 +343,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
 
-          {/* Category & Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                دسته‌بندی
+                {t('categoryLabel')}
               </label>
               <input
                 type="text"
                 list="category-suggestions"
                 value={category}
                 onChange={e => setCategory(e.target.value)}
-                placeholder="انتخاب یا تایپ دسته‌بندی..."
+                placeholder={t('categoryPlaceholder')}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
               <datalist id="category-suggestions">
-                {(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map(cat => (
+                {(type === 'income' ? INCOME_CATEGORIES[lang] : EXPENSE_CATEGORIES[lang]).map(cat => (
                   <option key={cat} value={cat} />
                 ))}
               </datalist>
@@ -331,7 +365,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                تاریخ تراکنش
+                {t('txDateLabel')}
               </label>
               <input
                 type="date"
@@ -339,55 +373,55 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 onChange={e => setTransactionDate(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100 font-mono"
               />
-              <p className="text-[10px] text-slate-400 mt-1">
-                معادل شمسی: {formatPersianDate(transactionDate, { showMonthName: true })}
-              </p>
+              {lang === 'fa' && (
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {t('jalaliEquivalent')} {formatPersianDate(transactionDate, { showMonthName: true })}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Tracking code & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                شماره پیگیری بانکی
+                {t('trackingCodeLabel')}
               </label>
               <input
                 type="text"
                 value={trackingCode}
                 onChange={e => setTrackingCode(e.target.value)}
-                placeholder="کد پیگیری یا شماره ارجاع"
+                placeholder={t('trackingCodePlaceholder')}
                 className="w-full px-3.5 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                یادداشت تکمیلی
+                {t('notesLabel')}
               </label>
               <input
                 type="text"
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
-                placeholder="توضیحات اختیاری..."
+                placeholder={t('notesPlaceholder')}
                 className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
 
-          {/* Footer Actions */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
             >
-              انصراف
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={loading}
               className="px-5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl transition-colors shadow-xs"
             >
-              {loading ? 'در حال ثبت...' : initialData ? 'بروزرسانی تراکنش' : 'ثبت تراکنش'}
+              {loading ? t('submittingTx') : initialData ? t('updateTxAction') : t('saveTxAction')}
             </button>
           </div>
         </form>

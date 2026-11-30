@@ -84,10 +84,12 @@ export function getCurrentJalali(): { year: number; month: number; day: number; 
 export function formatCurrency(
   amount: number | undefined | null,
   currency: string = 'تومان',
-  showSymbol: boolean = true
+  showSymbol: boolean = true,
+  lang: 'fa' | 'en' = 'fa'
 ): string {
+  const displayCurrency = localizeCurrencySymbol(currency, lang);
   if (amount === undefined || amount === null || isNaN(amount)) {
-    return showSymbol ? `0 ${currency}` : '0';
+    return showSymbol ? `0 ${displayCurrency}` : '0';
   }
   
   const isNegative = amount < 0;
@@ -96,9 +98,53 @@ export function formatCurrency(
   
   const sign = isNegative ? '-' : '';
   if (showSymbol) {
-    return `${sign}${formatted} ${currency}`;
+    return `${sign}${formatted} ${displayCurrency}`;
   }
   return `${sign}${formatted}`;
+}
+
+export function localizeCurrencySymbol(symbol: string | undefined, lang: 'fa' | 'en' = 'fa'): string {
+  const s = symbol || 'تومان';
+  if (lang === 'en') {
+    if (s === 'تومان') return 'Toman';
+    if (s === 'ریال') return 'IRR';
+    if (s === 'دلار') return 'USD';
+    if (s === 'یورو') return 'EUR';
+  } else {
+    if (s === 'Toman') return 'تومان';
+    if (s === 'IRR') return 'ریال';
+    if (s === 'USD') return 'دلار';
+    if (s === 'EUR') return 'یورو';
+  }
+  return s;
+}
+
+export function formatDateByLang(
+  dateStr: string,
+  lang: 'fa' | 'en' = 'fa',
+  options?: { showMonthName?: boolean; showDayOfWeek?: boolean }
+): string {
+  if (!dateStr) return '';
+  if (lang === 'fa') {
+    return formatPersianDate(dateStr, options);
+  }
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return dateStr;
+  if (options?.showMonthName) {
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      ...(options.showDayOfWeek ? { weekday: 'short' } : {})
+    });
+  }
+  return dateStr.slice(0, 10);
+}
+
+export function formatDayNameByLang(dateStr: string, lang: 'fa' | 'en' = 'fa'): string {
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(lang === 'fa' ? 'fa-IR' : 'en-US', { weekday: 'short' });
 }
 
 /**

@@ -1,6 +1,7 @@
 import React from 'react';
 import { CategorySummary } from '../../types/finance.ts';
-import { formatCurrency } from '../../utils/persianDate.ts';
+import { formatCurrency, localizeCurrencySymbol } from '../../utils/persianDate.ts';
+import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
 interface CategoryDonutChartProps {
   categories: CategorySummary[];
@@ -20,15 +21,16 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
   currencySymbol = 'تومان',
   type = 'expense'
 }) => {
+  const { lang, t } = useLanguage();
+
   if (!categories || categories.length === 0) {
     return (
       <div className="flex h-48 items-center justify-center text-sm text-slate-400">
-        تراکنشی در این بازه ثبت نشده است
+        {t('noCategoryData')}
       </div>
     );
   }
 
-  // Calculate SVG stroke-dasharray and dashoffset for donut segments
   const size = 180;
   const strokeWidth = 26;
   const radius = (size - strokeWidth) / 2;
@@ -49,7 +51,6 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-6">
-      {/* Donut SVG */}
       <div className="relative shrink-0 flex items-center justify-center">
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="rotate-[-90deg]">
           <circle
@@ -79,15 +80,18 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[11px] text-slate-400">مجموع {type === 'expense' ? 'مخارج' : 'درآمد'}</span>
-          <span className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
-            {formatCurrency(totalAmount, currencySymbol, false)}
+          <span className="text-[11px] text-slate-400">
+            {type === 'expense' ? t('totalExpensesLabel') : t('totalIncomesLabel')}
           </span>
-          <span className="text-[10px] text-slate-400">{currencySymbol}</span>
+          <span className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100 tabular-nums">
+            {formatCurrency(totalAmount, currencySymbol, false, lang)}
+          </span>
+          <span className="text-[10px] text-slate-400">
+            {localizeCurrencySymbol(currencySymbol, lang)}
+          </span>
         </div>
       </div>
 
-      {/* Legend & Percentages */}
       <div className="flex-1 w-full space-y-2">
         {segments.map((seg, idx) => (
           <div key={idx} className="flex items-center justify-between text-xs py-1 border-b border-slate-100 dark:border-slate-800/60 last:border-0">
@@ -99,9 +103,9 @@ export const CategoryDonutChart: React.FC<CategoryDonutChartProps> = ({
             </div>
             <div className="flex items-center gap-3 font-mono tabular-nums">
               <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                {formatCurrency(seg.amount, currencySymbol)}
+                {formatCurrency(seg.amount, currencySymbol, true, lang)}
               </span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100 w-8 text-left">
+              <span className="font-semibold text-slate-900 dark:text-slate-100 w-8 text-end">
                 {seg.percentage}%
               </span>
             </div>

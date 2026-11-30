@@ -248,10 +248,21 @@ export function getWorkspaces() {
   `);
   const list = query.all() as any[];
 
-  // Attach calculated total balance for each workspace
+  // Attach calculated total balance and account breakdown for each workspace
   return list.map(ws => {
-    const balance = calculateWorkspaceTotalBalance(ws.id);
-    return { ...ws, total_balance: balance };
+    const accounts = getBankAccounts(ws.id);
+    const totalBalance = accounts.reduce((sum, a) => sum + (a.current_balance || 0), 0);
+    return {
+      ...ws,
+      total_balance: totalBalance,
+      accounts: accounts.map(a => ({
+        id: a.id,
+        bank_name: a.bank_name,
+        account_title: a.account_title,
+        current_balance: a.current_balance,
+        color: a.color
+      }))
+    };
   });
 }
 
@@ -725,6 +736,141 @@ export function deleteTransaction(id: string) {
   return true;
 }
 
+export interface ImportTransactionRow {
+  type: 'income' | 'expense' | 'loan' | 'debt' | 'transfer';
+  amount: number;
+  title: string;
+  category?: string;
+  bank_account?: string;
+  destination_account?: string;
+  contact?: string;
+  transaction_date?: string;
+  tracking_code?: string;
+  notes?: string;
+  status?: string;
+}
+
+export function importTransactions(
+  workspaceId: string,
+  rows: ImportTransactionRow[],
+  options: { createMissingContacts?: boolean } = {}
+) {
+  const ws = getWorkspace(workspaceId);
+  if (!ws) throw new Error('Workspace not found');
+
+  const existingAccounts = db
+    .prepare('SELECT id, bank_name, account_title FROM bank_accounts WHERE workspace_id = ?')
+    .all(workspaceId) as { id: string; bank_name: string; account_title: string }[];
+
+  const existingContacts = db
+    .prepare('SELECT id, name FROM contacts WHERE workspace_id = ?')
+    .all(workspaceId) as { id: string; name: string }[];
+
+  const findAccountId = (label?: string): string | null => {
+    if (!label || !label.trim()) return null;
+    const clean = label.trim().toLowerCase();
+    const match = existingAccounts.find(
+      a =>
+        a.id.toLowerCase() === clean ||
+        a.account_title.toLowerCase() === clean ||
+        a.bank_name.toLowerCase() === clean ||
+        `${a.bank_name} - ${a.account_title}`.toLowerCase() === clean ||
+        `${a.bank_name} (${a.account_title})`.toLowerCase() === clean
+    );
+    return match ? match.id : null;
+  };
+
+  const insertContactStmt = db.prepare(`
+    INSERT INTO contacts (id, workspace_id, name, type, phone, category, card_or_account, notes, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertTxStmt = db.prepare(`
+    INSERT INTO transactions (id, workspace_id, type, amount, title, category, bank_account_id, destination_account_id, contact_id, transaction_date, tracking_code, notes, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let importedCount = 0;
+  let createdContactsCount = 0;
+  const now = new Date().toISOString();
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const row of rows) {
+      const amount = Number(row.amount);
+      if (!row.title || !row.title.trim() || isNaN(amount) || amount <= 0) {
+        continue;
+      }
+
+      const validTypes = ['income', 'expense', 'loan', 'debt', 'transfer'];
+      const txType = validTypes.includes(row.type) ? row.type : 'expense';
+
+      const bankAccountId = findAccountId(row.bank_account);
+      const destAccountId = txType === 'transfer' ? findAccountId(row.destination_account) : null;
+
+      let contactId: string | null = null;
+      if (row.contact && row.contact.trim()) {
+        const cleanContact = row.contact.trim().toLowerCase();
+        const foundContact = existingContacts.find(
+          c => c.id.toLowerCase() === cleanContact || c.name.toLowerCase() === cleanContact
+        );
+        if (foundContact) {
+          contactId = foundContact.id;
+        } else if (options.createMissingContacts) {
+          const newContactId = 'c_' + Math.random().toString(36).substring(2, 9);
+          insertContactStmt.run(
+            newContactId,
+            workspaceId,
+            row.contact.trim(),
+            'person',
+            '',
+            '',
+            '',
+            'Imported',
+            now
+          );
+          existingContacts.push({ id: newContactId, name: row.contact.trim() });
+          contactId = newContactId;
+          createdContactsCount++;
+        }
+      }
+
+      const txDate =
+        row.transaction_date && /^\d{4}-\d{2}-\d{2}$/.test(row.transaction_date.trim())
+          ? row.transaction_date.trim()
+          : new Date().toISOString().slice(0, 10);
+
+      const id = 'tx_' + Math.random().toString(36).substring(2, 9) + '_' + importedCount;
+      insertTxStmt.run(
+        id,
+        workspaceId,
+        txType,
+        amount,
+        row.title.trim(),
+        (row.category && row.category.trim()) || 'متفرقه',
+        bankAccountId,
+        destAccountId,
+        contactId,
+        txDate,
+        (row.tracking_code && row.tracking_code.trim()) || '',
+        (row.notes && row.notes.trim()) || '',
+        row.status === 'pending' || row.status === 'cleared' ? row.status : 'completed',
+        now
+      );
+      importedCount++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  return {
+    imported_count: importedCount,
+    created_contacts: createdContactsCount
+  };
+}
+
 // ------------------------------------------
 // Reports & Analytics
 // ------------------------------------------
@@ -838,6 +984,7 @@ export function getWeeklyReport(workspaceId: string) {
     const income = res.income || 0;
     const expense = res.expense || 0;
     weeks.unshift({
+      week_index: i,
       week_label: i === 0 ? 'هفته جاری' : `هفته ${i + 1} قبل`,
       start_date: startStr,
       end_date: endStr,
