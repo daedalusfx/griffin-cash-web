@@ -24,6 +24,7 @@ import { ParsedImportRow } from './utils/exportImport.ts';
 import { Navbar } from './components/Navbar.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { TransactionsView } from './components/TransactionsView.tsx';
+import { ReceivablesView } from './components/ReceivablesView.tsx';
 import { AccountsView } from './components/AccountsView.tsx';
 import { ContactsView } from './components/ContactsView.tsx';
 import { ReportsView } from './components/ReportsView.tsx';
@@ -34,6 +35,7 @@ import { AccountModal } from './components/Modals/AccountModal.tsx';
 import { ContactModal } from './components/Modals/ContactModal.tsx';
 import { ContactStatementModal } from './components/Modals/ContactStatementModal.tsx';
 import { ImportModal } from './components/Modals/ImportModal.tsx';
+import { SettleReceivableModal } from './components/Modals/SettleReceivableModal.tsx';
 import { Loader2 } from 'lucide-react';
 
 function AppShell() {
@@ -108,6 +110,7 @@ function AppShell() {
 
   const [statementContact, setStatementContact] = useState<Contact | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [settlingReceivable, setSettlingReceivable] = useState<Transaction | null>(null);
 
   // Initial Load: Workspaces
   const loadWorkspaces = useCallback(async () => {
@@ -231,6 +234,25 @@ function AppShell() {
     await loadWorkspaces();
   };
 
+  const handleConfirmReceivableDeposit = async (
+    txId: string,
+    payload: { status: 'completed'; bank_account_id?: string; transaction_date?: string; tracking_code?: string }
+  ) => {
+    if (!currentWorkspace) return;
+    await api.updateTransaction(txId, payload);
+    showFeedback(t('msgReceivableSettled'));
+    await loadWorkspaceData(currentWorkspace.id);
+    await loadWorkspaces();
+  };
+
+  const handleMarkReceivableUnpaid = async (tx: Transaction) => {
+    if (!currentWorkspace) return;
+    await api.updateTransaction(tx.id, { status: 'pending' });
+    showFeedback(t('msgReceivableReverted'));
+    await loadWorkspaceData(currentWorkspace.id);
+    await loadWorkspaces();
+  };
+
   // Handlers for Bank Accounts
   const handleSaveAccount = async (data: Partial<BankAccount>) => {
     if (!currentWorkspace) return;
@@ -308,6 +330,7 @@ function AppShell() {
         }}
         onOpenNewTransactionModal={() => openNewTx('expense')}
         onResetDemoData={handleResetDemoData}
+        pendingReceivablesCount={summary?.pending_receivables_count || 0}
         isDark={isDark}
         toggleDark={toggleDark}
       />
@@ -375,8 +398,28 @@ function AppShell() {
                   setIsTransactionModalOpen(true);
                 }}
                 onDeleteTransaction={handleDeleteTransaction}
+                onMarkAsDeposited={tx => setSettlingReceivable(tx)}
+                onMarkAsUnpaid={handleMarkReceivableUnpaid}
                 onOpenImportModal={() => setIsImportModalOpen(true)}
                 onExportSuccess={() => showFeedback(t('exportSuccessMsg'))}
+              />
+            )}
+
+            {currentTab === 'receivables' && (
+              <ReceivablesView
+                workspace={currentWorkspace}
+                transactions={transactions}
+                accounts={accounts}
+                contacts={contacts}
+                currencySymbol={currentWorkspace.currency_symbol}
+                onOpenNewReceivable={() => openNewTx('receivable')}
+                onEditTransaction={tx => {
+                  setEditingTransaction(tx);
+                  setIsTransactionModalOpen(true);
+                }}
+                onDeleteTransaction={handleDeleteTransaction}
+                onMarkAsDeposited={tx => setSettlingReceivable(tx)}
+                onMarkAsUnpaid={handleMarkReceivableUnpaid}
               />
             )}
 
@@ -488,6 +531,15 @@ function AppShell() {
         onClose={() => setIsImportModalOpen(false)}
         currencySymbol={currentWorkspace?.currency_symbol || 'تومان'}
         onImport={handleImportTransactions}
+      />
+
+      <SettleReceivableModal
+        isOpen={Boolean(settlingReceivable)}
+        onClose={() => setSettlingReceivable(null)}
+        transaction={settlingReceivable}
+        accounts={accounts}
+        currencySymbol={currentWorkspace?.currency_symbol || 'تومان'}
+        onConfirm={handleConfirmReceivableDeposit}
       />
     </div>
   );

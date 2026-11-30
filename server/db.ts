@@ -62,7 +62,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS transactions (
       id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL,
-      type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'loan', 'debt', 'transfer')),
+      type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'loan', 'debt', 'transfer', 'receivable')),
       amount REAL NOT NULL,
       title TEXT NOT NULL,
       category TEXT NOT NULL,
@@ -80,6 +80,48 @@ export function initDatabase() {
       FOREIGN KEY (contact_id) REFERENCES contacts(id) ON DELETE SET NULL
     );
   `);
+
+  // Idempotent migration if existing DB had old CHECK constraint without 'receivable'
+  const txTableMeta = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'transactions'")
+    .get() as { sql?: string } | undefined;
+  if (txTableMeta?.sql && !txTableMeta.sql.includes("'receivable'")) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      db.exec(`
+        CREATE TABLE transactions_new (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'loan', 'debt', 'transfer', 'receivable')),
+          amount REAL NOT NULL,
+          title TEXT NOT NULL,
+          category TEXT NOT NULL,
+          bank_account_id TEXT,
+          destination_account_id TEXT,
+          contact_id TEXT,
+          transaction_date TEXT NOT NULL,
+          tracking_code TEXT,
+          notes TEXT,
+          status TEXT DEFAULT 'completed',
+          created_at TEXT NOT NULL,
+          FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+          FOREIGN KEY (bank_account_id) REFERENCES bank_accounts(id) ON DELETE SET NULL,
+          FOREIGN KEY (destination_account_id) REFERENCES bank_accounts(id) ON DELETE SET NULL,
+          FOREIGN KEY (contact_id) REFERENCES contacts(id) ON DELETE SET NULL
+        );
+        INSERT INTO transactions_new SELECT id, workspace_id, type, amount, title, category, bank_account_id, destination_account_id, contact_id, transaction_date, tracking_code, notes, status, created_at FROM transactions;
+        DROP TABLE transactions;
+        ALTER TABLE transactions_new RENAME TO transactions;
+      `);
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
 
   // Check if workspaces is empty, if so, seed demo data
   const checkWorkspaces = db.prepare('SELECT count(*) as count FROM workspaces').get() as { count: number };
@@ -231,6 +273,8 @@ export function seedDemoData() {
   insertTx.run('tx_freelance_1', ws2Id, 'income', 85000000, 'پیش‌پرداخت پروژه اتوماسیون پتروشیمی', 'قرارداد نرم‌افزاری', 'acc_pasargad', null, 'c_client_sam', dateOffset(7), 'PAY-88210', 'فاز ۱ طراحی و دیتابیس', 'completed', now);
   insertTx.run('tx_freelance_2', ws2Id, 'expense', 4800000, 'تمدید سرورهای اختصاصی Hetzner', 'سرور و هاستینگ', 'acc_mellat', null, 'c_hetzner', dateOffset(12), 'INV-HETZ-99', 'سه ماهه اختصاصی', 'completed', now);
   insertTx.run('tx_freelance_3', ws2Id, 'income', 32000000, 'پروژه مشاوره فنی سیستم‌های توزیع‌شده', 'مشاوره و طراحی', 'acc_pasargad', null, null, dateOffset(25), 'PAY-77123', 'تسویه نهایی مشاوره', 'completed', now);
+  insertTx.run('tx_freelance_4', ws2Id, 'receivable', 45000000, 'تحویل فاز دوم پرتال پتروشیمی (در انتظار واریز)', 'قرارداد نرم‌افزاری', 'acc_pasargad', null, 'c_client_sam', dateOffset(3), '', 'صورتحساب ارسال شده - موعد تسویه پایان ماه', 'pending', now);
+  insertTx.run('tx_personal_rec_1', ws1Id, 'receivable', 6500000, 'حق‌الزحمه طراحی رابط کاربری پروژه جانبی', 'فروش کالا / فریلنسری', 'acc_saman', null, 'c_ali', dateOffset(5), '', 'منتظر واریز', 'pending', now);
 }
 
 // ==========================================
@@ -416,11 +460,11 @@ export function deleteBankAccount(id: string) {
 }
 
 function computeAccountBalance(accountId: string, initialBalance: number) {
-  // Inflow: type 'income', or 'debt' (borrowing increases cash in bank), or transfer into this destination account
+  // Inflow: type 'income', 'debt', completed 'receivable', or transfer into this destination account
   const inStmt = db.prepare(`
     SELECT COALESCE(SUM(amount), 0) as total FROM transactions
     WHERE status = 'completed' AND (
-      (bank_account_id = ? AND type IN ('income', 'debt'))
+      (bank_account_id = ? AND type IN ('income', 'debt', 'receivable'))
       OR
       (destination_account_id = ? AND type = 'transfer')
     )
@@ -460,10 +504,13 @@ export function getContacts(workspaceId: string) {
   const contacts = query.all(workspaceId) as any[];
 
   return contacts.map(c => {
-    // Loans given to this person (we are owed / receivable)
+    // Loans given or pending receivables owed by this contact (we are owed / receivable)
     const loanStmt = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM transactions
-      WHERE workspace_id = ? AND contact_id = ? AND type = 'loan' AND status = 'completed'
+      WHERE workspace_id = ? AND contact_id = ? AND (
+        (type = 'loan' AND status = 'completed')
+        OR (type = 'receivable' AND status = 'pending')
+      )
     `);
     const loanRes = loanStmt.get(workspaceId, c.id) as { total: number };
 
@@ -481,10 +528,10 @@ export function getContacts(workspaceId: string) {
     `);
     const expRes = expStmt.get(workspaceId, c.id) as { total: number };
 
-    // Income received from this contact (e.g. employer, payer)
+    // Income received from this contact (including settled receivables)
     const incStmt = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total FROM transactions
-      WHERE workspace_id = ? AND contact_id = ? AND type = 'income' AND status = 'completed'
+      WHERE workspace_id = ? AND contact_id = ? AND type IN ('income', 'receivable') AND status = 'completed'
     `);
     const incRes = incStmt.get(workspaceId, c.id) as { total: number };
 
@@ -569,6 +616,7 @@ export function deleteContact(id: string) {
 
 export function getTransactions(workspaceId: string, filters: {
   type?: string;
+  status?: string;
   bank_account_id?: string;
   contact_id?: string;
   category?: string;
@@ -599,6 +647,11 @@ export function getTransactions(workspaceId: string, filters: {
   if (filters.type && filters.type !== 'all') {
     sql += ' AND t.type = ?';
     params.push(filters.type);
+  }
+
+  if (filters.status && filters.status !== 'all') {
+    sql += ' AND t.status = ?';
+    params.push(filters.status);
   }
 
   if (filters.bank_account_id && filters.bank_account_id !== 'all') {
@@ -686,6 +739,7 @@ export function createTransaction(data: {
     INSERT INTO transactions (id, workspace_id, type, amount, title, category, bank_account_id, destination_account_id, contact_id, transaction_date, tracking_code, notes, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  const defaultStatus = data.type === 'receivable' ? 'pending' : 'completed';
   stmt.run(
     id,
     data.workspace_id,
@@ -699,7 +753,7 @@ export function createTransaction(data: {
     data.transaction_date || new Date().toISOString().slice(0, 10),
     data.tracking_code || '',
     data.notes || '',
-    data.status || 'completed',
+    data.status || defaultStatus,
     now
   );
   return getTransaction(id);
@@ -737,7 +791,7 @@ export function deleteTransaction(id: string) {
 }
 
 export interface ImportTransactionRow {
-  type: 'income' | 'expense' | 'loan' | 'debt' | 'transfer';
+  type: 'income' | 'expense' | 'loan' | 'debt' | 'transfer' | 'receivable';
   amount: number;
   title: string;
   category?: string;
@@ -802,7 +856,7 @@ export function importTransactions(
         continue;
       }
 
-      const validTypes = ['income', 'expense', 'loan', 'debt', 'transfer'];
+      const validTypes = ['income', 'expense', 'loan', 'debt', 'transfer', 'receivable'];
       const txType = validTypes.includes(row.type) ? row.type : 'expense';
 
       const bankAccountId = findAccountId(row.bank_account);
@@ -841,6 +895,11 @@ export function importTransactions(
           : new Date().toISOString().slice(0, 10);
 
       const id = 'tx_' + Math.random().toString(36).substring(2, 9) + '_' + importedCount;
+      const defaultRowStatus = txType === 'receivable' ? 'pending' : 'completed';
+      const resolvedStatus =
+        row.status === 'pending' || row.status === 'cleared' || row.status === 'completed'
+          ? row.status
+          : defaultRowStatus;
       insertTxStmt.run(
         id,
         workspaceId,
@@ -854,7 +913,7 @@ export function importTransactions(
         txDate,
         (row.tracking_code && row.tracking_code.trim()) || '',
         (row.notes && row.notes.trim()) || '',
-        row.status === 'pending' || row.status === 'cleared' ? row.status : 'completed',
+        resolvedStatus,
         now
       );
       importedCount++;
@@ -880,7 +939,7 @@ export function getMonthlyReport(workspaceId: string) {
   const query = db.prepare(`
     SELECT 
       strftime('%Y-%m', transaction_date) as month_key,
-      SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+      SUM(CASE WHEN type IN ('income', 'receivable') THEN amount ELSE 0 END) as income,
       SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense,
       SUM(CASE WHEN type = 'loan' THEN amount ELSE 0 END) as loan_given,
       SUM(CASE WHEN type = 'debt' THEN amount ELSE 0 END) as debt_taken,
@@ -915,7 +974,7 @@ export function getYearlyReport(workspaceId: string) {
   const query = db.prepare(`
     SELECT 
       strftime('%Y', transaction_date) as year,
-      SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+      SUM(CASE WHEN type IN ('income', 'receivable') THEN amount ELSE 0 END) as income,
       SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense,
       SUM(CASE WHEN type = 'loan' THEN amount ELSE 0 END) as loan_given,
       SUM(CASE WHEN type = 'debt' THEN amount ELSE 0 END) as debt_taken
@@ -952,7 +1011,7 @@ export function getWeeklyReport(workspaceId: string) {
 
     const stmt = db.prepare(`
       SELECT 
-        SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+        SUM(CASE WHEN type IN ('income', 'receivable') THEN amount ELSE 0 END) as income,
         SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense
       FROM transactions
       WHERE workspace_id = ? AND status = 'completed' AND transaction_date BETWEEN ? AND ?
@@ -967,7 +1026,7 @@ export function getWeeklyReport(workspaceId: string) {
       const curStr = cur.toISOString().slice(0, 10);
       const dayStmt = db.prepare(`
         SELECT 
-          SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+          SUM(CASE WHEN type IN ('income', 'receivable') THEN amount ELSE 0 END) as income,
           SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense
         FROM transactions
         WHERE workspace_id = ? AND status = 'completed' AND transaction_date = ?
@@ -1021,7 +1080,7 @@ export function getCategoriesReport(workspaceId: string) {
   const incStmt = db.prepare(`
     SELECT category, SUM(amount) as amount, COUNT(*) as count
     FROM transactions
-    WHERE workspace_id = ? AND type = 'income' AND status = 'completed'
+    WHERE workspace_id = ? AND type IN ('income', 'receivable') AND status = 'completed'
     GROUP BY category
     ORDER BY amount DESC
   `);
@@ -1047,19 +1106,29 @@ export function getWorkspaceSummary(workspaceId: string) {
   const curMonthPrefix = now.toISOString().slice(0, 7); // YYYY-MM
   const monthStmt = db.prepare(`
     SELECT 
-      SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income,
+      SUM(CASE WHEN type IN ('income', 'receivable') THEN amount ELSE 0 END) as income,
       SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense
     FROM transactions
     WHERE workspace_id = ? AND status = 'completed' AND transaction_date LIKE ?
   `);
   const monthRes = monthStmt.get(workspaceId, `${curMonthPrefix}%`) as any;
 
-  // Receivables (loans given)
+  // Receivables (loans given + unpaid work receivables)
   const recStmt = db.prepare(`
     SELECT COALESCE(SUM(amount), 0) as total FROM transactions
-    WHERE workspace_id = ? AND type = 'loan' AND status = 'completed'
+    WHERE workspace_id = ? AND (
+      (type = 'loan' AND status = 'completed')
+      OR (type = 'receivable' AND status = 'pending')
+    )
   `);
   const recRes = recStmt.get(workspaceId) as { total: number };
+
+  // Pending work receivables specifically
+  const pendingRecStmt = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) as total, COUNT(*) as count FROM transactions
+    WHERE workspace_id = ? AND type = 'receivable' AND status = 'pending'
+  `);
+  const pendingRecRes = pendingRecStmt.get(workspaceId) as { total: number; count: number };
 
   // Payables (debts taken)
   const payStmt = db.prepare(`
@@ -1080,6 +1149,8 @@ export function getWorkspaceSummary(workspaceId: string) {
     monthly_expense: monthRes.expense || 0,
     monthly_net: (monthRes.income || 0) - (monthRes.expense || 0),
     total_receivable: recRes.total,
+    pending_receivables_amount: pendingRecRes.total,
+    pending_receivables_count: pendingRecRes.count,
     total_payable: payRes.total,
     active_accounts_count: accCount,
     active_contacts_count: contactCount

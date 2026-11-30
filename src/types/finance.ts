@@ -1,4 +1,4 @@
-export type TransactionType = 'income' | 'expense' | 'loan' | 'debt' | 'transfer';
+export type TransactionType = 'income' | 'expense' | 'loan' | 'debt' | 'transfer' | 'receivable';
 
 export interface WorkspaceAccountSummary {
   id: string;
@@ -136,7 +136,9 @@ export interface WorkspaceSummary {
   monthly_income: number;
   monthly_expense: number;
   monthly_net: number;
-  total_receivable: number; // طلب‌های تسویه نشده
+  total_receivable: number; // طلب‌های تسویه نشده (قرض + معوقات)
+  pending_receivables_amount?: number; // معوقات کارکرد واریز نشده
+  pending_receivables_count?: number;
   total_payable: number;    // بدهی‌های تسویه نشده
   active_accounts_count: number;
   active_contacts_count: number;

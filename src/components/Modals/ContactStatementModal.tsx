@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Contact, Transaction } from '../../types/finance.ts';
 import { api } from '../../services/api.ts';
-import { X, ArrowDownLeft, ArrowUpRight, HandCoins, Landmark, Phone, CreditCard } from 'lucide-react';
+import { X, ArrowDownLeft, ArrowUpRight, HandCoins, Landmark, Phone, CreditCard, Clock } from 'lucide-react';
 import { formatCurrency, formatDateByLang } from '../../utils/persianDate.ts';
 import { useLanguage } from '../../i18n/LanguageContext.tsx';
 
@@ -156,11 +156,13 @@ export const ContactStatementModal: React.FC<ContactStatementModalProps> = ({
                     <div className={`p-2 rounded-lg ${
                       tx.type === 'income' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40' :
                       tx.type === 'expense' ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40' :
+                      tx.type === 'receivable' ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40' :
                       tx.type === 'loan' ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40' :
                       'bg-purple-50 text-purple-600 dark:bg-purple-950/40'
                     }`}>
                       {tx.type === 'income' && <ArrowDownLeft className="w-4 h-4" />}
                       {tx.type === 'expense' && <ArrowUpRight className="w-4 h-4" />}
+                      {tx.type === 'receivable' && <Clock className="w-4 h-4" />}
                       {tx.type === 'loan' && <HandCoins className="w-4 h-4" />}
                       {tx.type === 'debt' && <Landmark className="w-4 h-4" />}
                     </div>
@@ -185,15 +187,17 @@ export const ContactStatementModal: React.FC<ContactStatementModalProps> = ({
                     <div className={`text-xs font-bold ${
                       tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' :
                       tx.type === 'expense' ? 'text-rose-600 dark:text-rose-400' :
+                      tx.type === 'receivable' ? (tx.status === 'pending' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') :
                       tx.type === 'loan' ? 'text-amber-600 dark:text-amber-400' :
                       'text-purple-600 dark:text-purple-400'
                     }`}>
-                      {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
+                      {(tx.type === 'income' || (tx.type === 'receivable' && tx.status !== 'pending')) ? '+' : tx.type === 'expense' ? '-' : ''}
                       {formatCurrency(tx.amount, currencySymbol, true, lang)}
                     </div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
                       {tx.type === 'income' ? t('txReceivedLabel') :
                        tx.type === 'expense' ? t('txPaidLabel') :
+                       tx.type === 'receivable' ? `${t('typeReceivableShort')} (${tx.status === 'pending' ? t('statusPending') : t('statusCompleted')})` :
                        tx.type === 'loan' ? t('txLoanGivenLabel') : t('txDebtTakenLabel')}
                     </div>
                   </div>

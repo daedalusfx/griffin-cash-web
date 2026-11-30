@@ -13,7 +13,9 @@ import {
   FileText,
   Download,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Clock,
+  CheckCircle2
 } from 'lucide-react';
 import { formatCurrency, formatDateByLang, localizeCurrencySymbol } from '../utils/persianDate.ts';
 import { formatCurrencyWords } from '../utils/numberToWords.ts';
@@ -29,6 +31,8 @@ interface TransactionsViewProps {
   onOpenNewTransaction: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => Promise<void>;
+  onMarkAsDeposited: (tx: Transaction) => void;
+  onMarkAsUnpaid: (tx: Transaction) => Promise<void>;
   onOpenImportModal: () => void;
   onExportSuccess: () => void;
 }
@@ -42,12 +46,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onOpenNewTransaction,
   onEditTransaction,
   onDeleteTransaction,
+  onMarkAsDeposited,
+  onMarkAsUnpaid,
   onOpenImportModal,
   onExportSuccess
 }) => {
   const { lang, t } = useLanguage();
   const [search, setSearch] = useState('');
   const [selectedType, setSelectedType] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedAccount, setSelectedAccount] = useState<string>('all');
   const [selectedContact, setSelectedContact] = useState<string>('all');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -56,6 +63,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const filtered = useMemo(() => {
     return transactions.filter(tx => {
       if (selectedType !== 'all' && tx.type !== selectedType) return false;
+      if (selectedStatus === 'pending' && tx.status !== 'pending') return false;
+      if (selectedStatus === 'completed' && tx.status === 'pending') return false;
       if (selectedAccount !== 'all' && tx.bank_account_id !== selectedAccount && tx.destination_account_id !== selectedAccount) return false;
       if (selectedContact !== 'all' && tx.contact_id !== selectedContact) return false;
       if (search.trim()) {
@@ -69,7 +78,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       }
       return true;
     });
-  }, [transactions, selectedType, selectedAccount, selectedContact, search]);
+  }, [transactions, selectedType, selectedStatus, selectedAccount, selectedContact, search]);
 
   const handleDelete = async (id: string) => {
     if (window.confirm(t('confirmDeleteTx'))) {
@@ -91,6 +100,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     { id: 'all', label: t('typeAll') },
     { id: 'expense', label: t('typeExpense') },
     { id: 'income', label: t('typeIncome') },
+    { id: 'receivable', label: t('typeReceivableShort') },
     { id: 'loan', label: t('typeLoan') },
     { id: 'debt', label: t('typeDebt') },
     { id: 'transfer', label: t('typeTransfer') },
@@ -172,7 +182,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         </div>
 
         {/* Input filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-2.5" />
             <input
@@ -182,6 +192,18 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               placeholder={t('searchPlaceholder')}
               className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
             />
+          </div>
+
+          <div>
+            <select
+              value={selectedStatus}
+              onChange={e => setSelectedStatus(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100"
+            >
+              <option value="all">{t('statusAll')}</option>
+              <option value="pending">{t('statusPending')}</option>
+              <option value="completed">{t('statusCompleted')}</option>
+            </select>
           </div>
 
           <div>
@@ -249,9 +271,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 {filtered.map(tx => {
                   const isIncome = tx.type === 'income';
                   const isExpense = tx.type === 'expense';
+                  const isReceivable = tx.type === 'receivable';
                   const isLoan = tx.type === 'loan';
                   const isDebt = tx.type === 'debt';
                   const isTransfer = tx.type === 'transfer';
+                  const isPending = tx.status === 'pending';
 
                   return (
                     <tr
@@ -264,22 +288,42 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           <span className={`p-1.5 rounded-lg ${
                             isIncome ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40' :
                             isExpense ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40' :
+                            isReceivable ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40' :
                             isLoan ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40' :
                             isDebt ? 'bg-purple-50 text-purple-600 dark:bg-purple-950/40' :
                             'bg-blue-50 text-blue-600 dark:bg-blue-950/40'
                           }`}>
                             {isIncome && <ArrowDownLeft className="w-3.5 h-3.5" />}
                             {isExpense && <ArrowUpRight className="w-3.5 h-3.5" />}
+                            {isReceivable && <Clock className="w-3.5 h-3.5" />}
                             {isLoan && <HandCoins className="w-3.5 h-3.5" />}
                             {isDebt && <Landmark className="w-3.5 h-3.5" />}
                             {isTransfer && <ArrowLeftRight className="w-3.5 h-3.5" />}
                           </span>
-                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                            {isIncome ? t('typeIncomeShort') :
-                             isExpense ? t('typeExpenseShort') :
-                             isLoan ? t('typeLoanShort') :
-                             isDebt ? t('typeDebtShort') : t('typeTransferShort')}
-                          </span>
+                          <div>
+                            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 block">
+                              {isIncome ? t('typeIncomeShort') :
+                               isExpense ? t('typeExpenseShort') :
+                               isReceivable ? t('typeReceivableShort') :
+                               isLoan ? t('typeLoanShort') :
+                               isDebt ? t('typeDebtShort') : t('typeTransferShort')}
+                            </span>
+                            {isReceivable && (
+                              <button
+                                type="button"
+                                onClick={() => (isPending ? onMarkAsDeposited(tx) : onMarkAsUnpaid(tx))}
+                                className={`mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded transition-colors ${
+                                  isPending
+                                    ? 'bg-amber-100 text-amber-800 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'bg-emerald-100 text-emerald-800 hover:bg-amber-100 hover:text-amber-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                }`}
+                                title={isPending ? t('markAsDeposited') : t('markAsUnpaid')}
+                              >
+                                {isPending ? <Clock className="w-2.5 h-2.5" /> : <CheckCircle2 className="w-2.5 h-2.5" />}
+                                <span>{isPending ? t('statusPending') : t('statusCompleted')}</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
 
@@ -338,11 +382,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <span className={
                           isIncome ? 'text-emerald-600 dark:text-emerald-400' :
                           isExpense ? 'text-rose-600 dark:text-rose-400' :
+                          isReceivable ? (isPending ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') :
                           isLoan ? 'text-amber-600 dark:text-amber-400' :
                           isDebt ? 'text-purple-600 dark:text-purple-400' :
                           'text-blue-600 dark:text-blue-400'
                         }>
-                          {isIncome ? '+' : isExpense ? '-' : ''}
+                          {(isIncome || (isReceivable && !isPending)) ? '+' : isExpense ? '-' : ''}
                           {formatCurrency(tx.amount, currencySymbol, false, lang)}
                         </span>
                       </td>

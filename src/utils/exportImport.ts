@@ -65,14 +65,16 @@ const TX_TYPE_LABELS: Record<Language, Record<TransactionType, string>> = {
     expense: 'پرداخت',
     loan: 'قرض (طلب)',
     debt: 'بدهی (قرض)',
-    transfer: 'انتقال'
+    transfer: 'انتقال',
+    receivable: 'معوقات (کارکرد)'
   },
   en: {
     income: 'Income',
     expense: 'Expense',
     loan: 'Loan Given',
     debt: 'Debt Taken',
-    transfer: 'Transfer'
+    transfer: 'Transfer',
+    receivable: 'Receivable (Due)'
   }
 };
 
@@ -449,6 +451,9 @@ function parseAmount(raw: any): number {
 function parseTransactionType(raw: any): TransactionType {
   if (!raw) return 'expense';
   const v = String(raw).trim().toLowerCase();
+  if (v === 'receivable' || v.includes('معوق') || v.includes('کارکرد') || v.includes('receivable') || v === 'due') {
+    return 'receivable';
+  }
   if (v === 'income' || v.includes('واریز') || v.includes('دریافت') || v.includes('درآمد') || v === 'deposit' || v === 'credit') {
     return 'income';
   }

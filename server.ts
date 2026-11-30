@@ -199,6 +199,7 @@ app.get('/api/workspaces/:workspaceId/transactions', (req, res) => {
   try {
     const txs = getTransactions(req.params.workspaceId, {
       type: req.query.type as string,
+      status: req.query.status as string,
       bank_account_id: req.query.bank_account_id as string,
       contact_id: req.query.contact_id as string,
       category: req.query.category as string,

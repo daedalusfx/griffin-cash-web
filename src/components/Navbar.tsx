@@ -21,6 +21,7 @@ interface NavbarProps {
   onOpenNewWorkspaceModal: () => void;
   onOpenNewTransactionModal: () => void;
   onResetDemoData: () => void;
+  pendingReceivablesCount?: number;
   isDark: boolean;
   toggleDark: () => void;
 }
@@ -34,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenNewWorkspaceModal,
   onOpenNewTransactionModal,
   onResetDemoData,
+  pendingReceivablesCount = 0,
   isDark,
   toggleDark
 }) => {
@@ -43,6 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems = [
     { id: 'dashboard', label: t('navDashboard') },
     { id: 'transactions', label: t('navTransactions') },
+    { id: 'receivables', label: t('navReceivables'), count: pendingReceivablesCount },
     { id: 'accounts', label: t('navAccounts') },
     { id: 'contacts', label: t('navContacts') },
     { id: 'reports', label: t('navReports') },
@@ -159,13 +162,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 key={item.id}
                 onClick={() => setCurrentTab(item.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+                className={`px-2.5 lg:px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
                   isActive
                     ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.count !== undefined && item.count > 0 && (
+                  <span className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full ${
+                    isActive
+                      ? 'bg-amber-400 text-slate-900 font-bold'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 font-bold'
+                  }`}>
+                    {item.count}
+                  </span>
+                )}
               </button>
             );
           })}

@@ -76,6 +76,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const getTypeBadgeText = (type: string) => {
     if (type === 'income') return t('typeIncomeShort');
     if (type === 'expense') return t('typeExpenseShort');
+    if (type === 'receivable') return t('typeReceivableShort');
     if (type === 'loan') return t('typeLoanShort');
     if (type === 'debt') return t('typeDebtShort');
     return t('typeTransferShort');

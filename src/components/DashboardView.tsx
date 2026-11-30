@@ -18,7 +18,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowLeftRight,
-  Layers
+  Layers,
+  Clock
 } from 'lucide-react';
 import { formatCurrency, formatDateByLang } from '../utils/persianDate.ts';
 import { formatCurrencyWords } from '../utils/numberToWords.ts';
@@ -146,16 +147,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <span className="text-[11px] text-slate-400 mt-1 block">{t('monthlyNetNote')}</span>
         </div>
 
-        {/* Total Receivables (Loans Given) */}
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
+        {/* Total Receivables (Loans Given + Pending Work Dues) */}
+        <div
+          onClick={() => onSelectTab('receivables')}
+          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs cursor-pointer hover:border-amber-400/70 transition-colors"
+        >
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1.5">
             <span>{t('totalReceivable')}</span>
             <HandCoins className="w-4 h-4 text-amber-500 shrink-0" />
           </div>
-          <div className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+          <div
+            className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400 tabular-nums"
+            title={formatCurrencyWords(summary?.total_receivable || 0, currencySymbol, lang)}
+          >
             {formatCurrency(summary?.total_receivable || 0, currencySymbol, true, lang)}
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">{t('totalReceivableNote')}</span>
+          <span className="text-[11px] text-slate-400 mt-1 block">
+            {(summary?.pending_receivables_count || 0) > 0
+              ? t('pendingDuesCount', { count: summary?.pending_receivables_count || 0 })
+              : t('totalReceivableNote')}
+          </span>
         </div>
 
         {/* Total Payables (Debts Taken) */}
@@ -425,9 +436,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {transactions.slice(0, 8).map(tx => {
               const isIncome = tx.type === 'income';
               const isExpense = tx.type === 'expense';
+              const isReceivable = tx.type === 'receivable';
               const isLoan = tx.type === 'loan';
               const isDebt = tx.type === 'debt';
               const isTransfer = tx.type === 'transfer';
+              const isPending = tx.status === 'pending';
 
               return (
                 <div
@@ -439,12 +452,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className={`p-2 rounded-xl shrink-0 ${
                       isIncome ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
                       isExpense ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400' :
+                      isReceivable ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400' :
                       isLoan ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400' :
                       isDebt ? 'bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400' :
                       'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400'
                     }`}>
                       {isIncome && <ArrowDownLeft className="w-4 h-4" />}
                       {isExpense && <ArrowUpRight className="w-4 h-4" />}
+                      {isReceivable && <Clock className="w-4 h-4" />}
                       {isLoan && <HandCoins className="w-4 h-4" />}
                       {isDebt && <Landmark className="w-4 h-4" />}
                       {isTransfer && <ArrowLeftRight className="w-4 h-4" />}
@@ -478,16 +493,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className={`text-xs font-bold ${
                       isIncome ? 'text-emerald-600 dark:text-emerald-400' :
                       isExpense ? 'text-rose-600 dark:text-rose-400' :
+                      isReceivable ? (isPending ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') :
                       isLoan ? 'text-amber-600 dark:text-amber-400' :
                       isDebt ? 'text-purple-600 dark:text-purple-400' :
                       'text-blue-600 dark:text-blue-400'
                     }`}>
-                      {isIncome ? '+' : isExpense ? '-' : ''}
+                      {(isIncome || (isReceivable && !isPending)) ? '+' : isExpense ? '-' : ''}
                       {formatCurrency(tx.amount, currencySymbol, true, lang)}
                     </div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
                       {isIncome ? t('typeIncomeShort') :
                        isExpense ? t('typeExpenseShort') :
+                       isReceivable ? `${t('typeReceivableShort')} · ${isPending ? t('statusPending') : t('statusCompleted')}` :
                        isLoan ? t('typeLoanShort') :
                        isDebt ? t('typeDebtShort') : t('typeTransferShort')}
                     </div>
@@ -510,13 +527,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {t('debtsLoansSubtitle')}
                 </p>
               </div>
-              <button
-                onClick={() => onSelectTab('contacts')}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium whitespace-nowrap shrink-0"
-              >
-                <span>{t('contactsLink')}</span>
-                <ChevronDir className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => onSelectTab('receivables')}
+                  className="text-xs text-amber-600 dark:text-amber-400 hover:underline font-medium whitespace-nowrap"
+                >
+                  {t('navReceivables')}
+                </button>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <button
+                  onClick={() => onSelectTab('contacts')}
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium whitespace-nowrap"
+                >
+                  <span>{t('contactsLink')}</span>
+                  <ChevronDir className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Debtors (They owe you) */}
